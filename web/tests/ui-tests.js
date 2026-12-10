@@ -93,6 +93,8 @@
 
   test('payslip check: a match gets a tick, a difference is flagged', () => {
     view('summary');
+    ok($$('.callout')[0].textContent.includes('January payslip'), 'says which payslip December\'s hours are on');
+    ok($$('h2').some(h => h.textContent === 'January pay forecast'), 'forecast names the pay month');
     click('[data-act="payslip-open"]');
     const night = Math.round(E.monthSummary(A.state, 2026, 12).totals.night / 60 * 100) / 100;
     change('input.ps[data-k="night"]', String(night));

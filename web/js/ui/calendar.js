@@ -60,7 +60,7 @@
   function monthCard(sum) {
     const t = sum.totals;
     const tiles = [['Night', t.night], ['Weekend', t.weekend], ['Bank holiday', t.bh], ['Additional', t.additional], ['Overtime', t.overtime]];
-    return '<section class="card"><h2>' + D.monthName(sum.m) + ' in hours<small>paid ' + D.fmtDate(sum.payday) + '</small></h2>' +
+    return '<section class="card"><h2>' + D.monthName(sum.m) + ' in hours<small>on the ' + D.monthName(D.ymd(sum.payday).m) + ' payslip</small></h2>' +
       '<div class="tiles">' + tiles.map(([l, v]) => '<div class="tile"><span class="v">' + hrs(v) + '</span><span class="l">' + l + '</span></div>').join('') +
       '<div class="tile"><span class="v">' + hrs(sum.toilBalance) + '</span><span class="l">TOIL balance</span></div></div>' +
       '<button class="link" data-act="view" data-v="summary">Full summary, shift by shift</button></section>';

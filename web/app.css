@@ -256,3 +256,9 @@ body.locked #undo { bottom: calc(16px + var(--safe-b)); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .sheet.enter { animation: none; } #toast, #undo { transition: none; } }
+
+/* Which payslip a summary belongs to: hours are paid the month after */
+.callout {
+  margin: 4px 0 12px; padding: 8px 12px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent); border-left: 4px solid var(--accent);
+}

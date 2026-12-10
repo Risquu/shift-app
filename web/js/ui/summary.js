@@ -71,7 +71,7 @@
     }
 
     const f = E.payForecast(state, ui.y, ui.m, sum);
-    const pay = f ? payCard(f) : '<section class="card"><h2>Pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
+    const pay = f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
       '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
 
     const other = row => {
@@ -101,8 +101,11 @@
       hrs(sumOf('weekend')) + '</td><td>' + hrs(sumOf('bh')) + '</td><td>' + hrs(sumOf('additional') + sumOf('overtime')) +
       '</td></tr></tfoot></table></div></section>' : '';
 
+    // This month's hours are paid the month after: say so plainly, not in small print.
+    const payMonth = D.monthName(D.ymd(sum.payday).m);
     return A.monthNav('<button class="btn small" data-act="share-month">Share</button>') + '<main>' +
-      '<section class="card"><h2>Hours to check against the payslip<small>paid ' + D.fmtDate(sum.payday, true) + '</small></h2>' + table +
+      '<section class="card"><h2>' + D.monthName(ui.m) + '\'s hours</h2>' +
+      '<p class="callout">On your <b>' + payMonth + ' payslip</b>, paid ' + D.fmtDate(sum.payday, true) + '.</p>' + table +
       (f || checking ? '' : '<p class="small muted">Enhancements and extra hours worth ' + sum.value.toFixed(2) + ' hours at base rate.</p>') + '</section>' +
       pay +
       '<section class="card"><h2>TOIL</h2><p>Earned ' + hrs(t.toilEarned) + ' h, taken ' + hrs(t.toilTaken) +
@@ -127,7 +130,10 @@
     if (d && d.stale) notes.push('<span class="warn">Tax and NI use ' + esc(d.year) + ' rates; an app update will bring the new tax year\'s.</span>');
     notes.push('Hourly rate ' + money(f.rate) + ', from your ' + BASIS_TEXT[s.payBasis || 'prorata'] + '. ' +
       'Deductions are worked out month by month, so the payslip (which uses the tax year to date) can differ slightly.');
-    return '<section class="card"><h2>Pay forecast<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
+    const payMonth = D.monthName(D.ymd(f.payday).m);
+    return '<section class="card"><h2>' + payMonth + ' pay forecast</h2>' +
+      '<p class="callout">Paid ' + D.fmtDate(f.payday, true) + ': ' + payMonth + '\'s salary, plus the ' + D.monthName(f.m) +
+      ' enhancements and extra hours above.</p>' +
       '<table class="totals pay"><tbody>' + gross + row('<b>Gross pay</b>', '', f.total, 'sum') + ded +
       (d ? row('<b>Take-home</b>', '', d.net, 'sum') : '') + '</tbody></table>' +
       '<p class="small muted">' + notes.join(' ') + '</p></section>';
