@@ -1,0 +1,18 @@
+# Never commit calendar feeds or backups: they hold someone's rota.
+*.ics
+*backup*.json
+
+# Android build output and local machine settings
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/app/src/main/assets/www/
+*.iml
+
+# Signing keys and their passwords stay out of the repo
+*.jks
+*.keystore
+*.p12
+keystore.properties

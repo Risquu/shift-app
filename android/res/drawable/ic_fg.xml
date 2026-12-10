@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A calendar page with a crescent moon, inside the 66dp safe zone of a 108dp adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M37,38h34a5,5 0 0 1 5,5v27a5,5 0 0 1 -5,5h-34a5,5 0 0 1 -5,-5v-27a5,5 0 0 1 5,-5z" />
+    <path android:fillColor="#DBE4FF"
+        android:pathData="M37,38h34a5,5 0 0 1 5,5v4h-44v-4a5,5 0 0 1 5,-5z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M44,32v9M64,32v9" />
+    <path android:fillColor="#3B5BDB"
+        android:pathData="M58,51a9,9 0 1 0 8,14a7.5,7.5 0 0 1 -8,-14z" />
+</vector>

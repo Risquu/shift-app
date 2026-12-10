@@ -1,0 +1,350 @@
+package io.github.risquu.shifthours;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * A thin shell round the web app in assets/www. The page is served from a
+ * fixed https origin so its storage (everything the user enters) survives app
+ * updates. The page reaches the phone through window.ShiftBridge: fetching the
+ * calendar feed (which a web page may not, because of CORS), saving backup
+ * files, opening links, and matching the system bars to its theme.
+ */
+public class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String START = "https://" + HOST + "/index.html";
+    private static final int PICK_FILE = 1;
+    private static final int SAVE_FILE = 2;
+
+    private FrameLayout root;
+    private WebView web;
+    private ValueCallback<Uri[]> fileCallback;
+    private String pendingSave;
+    private int bottomInsetPx;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        root = new FrameLayout(this);
+        web = new WebView(this);
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        drawBehindSystemBars();
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true); // for files the user picks to import
+        s.setMediaPlaybackRequiresUserGesture(true);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (!HOST.equals(u.getHost())) return null;
+                String path = u.getPath();
+                if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
+                if (path.contains("..")) return notFound();
+                try {
+                    InputStream in = getAssets().open("www" + path);
+                    return new WebResourceResponse(mimeType(path), "utf-8", in);
+                } catch (IOException e) {
+                    return notFound();
+                }
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (HOST.equals(u.getHost())) return false;
+                openExternal(u.toString());
+                return true;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                pushInsets();
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                try {
+                    startActivityForResult(i, PICK_FILE);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+            }
+        });
+
+        web.addJavascriptInterface(new Bridge(), "ShiftBridge");
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+
+        if (saved != null) web.restoreState(saved);
+        if (web.getUrl() == null) web.loadUrl(START);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    /** Android 12 and older. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleBack();
+    }
+
+    /** Let the page close a sheet or go back to the calendar first. */
+    private void handleBack() {
+        web.evaluateJavascript("(window.SA && SA.ui && SA.ui.back()) ? 1 : 0", value -> {
+            if (!"1".equals(value)) finish();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    /* ---- Edges of the screen --------------------------------------------- */
+
+    @SuppressWarnings("deprecation")
+    private void drawBehindSystemBars() {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        if (Build.VERSION.SDK_INT < 35) {
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+        }
+        // The top, sides and keyboard are padded here; the bottom bar's height
+        // goes to the page as --sab so its tab bar can sit behind it.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, b, ime = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = bars.left; t = bars.top; r = bars.right; b = bars.bottom;
+                ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft(); t = insets.getSystemWindowInsetTop();
+                r = insets.getSystemWindowInsetRight(); b = insets.getSystemWindowInsetBottom();
+                float dp = getResources().getDisplayMetrics().density;
+                if (b > 200 * dp) { ime = b; b = 0; } // the keyboard is open
+            }
+            boolean keyboard = ime > b;
+            v.setPadding(l, t, r, keyboard ? ime : 0);
+            bottomInsetPx = keyboard ? 0 : b;
+            pushInsets();
+            return insets;
+        });
+    }
+
+    private void pushInsets() {
+        if (web == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        web.evaluateJavascript("document.documentElement.style.setProperty('--sab','" + Math.round(bottomInsetPx / dp) + "px')", null);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyBars(int colour, boolean dark) {
+        root.setBackgroundColor(colour);
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = w.getInsetsController();
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (c != null) c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+        } else {
+            View d = w.getDecorView();
+            int f = d.getSystemUiVisibility();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            d.setSystemUiVisibility(dark ? (f & ~light) : (f | light));
+        }
+    }
+
+    /* ---- Files ------------------------------------------------------------ */
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PICK_FILE) {
+            Uri[] picked = (result == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;
+            if (fileCallback != null) fileCallback.onReceiveValue(picked);
+            fileCallback = null;
+        } else if (request == SAVE_FILE) {
+            if (result == RESULT_OK && data != null && data.getData() != null && pendingSave != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    if (out == null) throw new IOException("no stream");
+                    out.write(pendingSave.getBytes(StandardCharsets.UTF_8));
+                    toast("Backup saved");
+                } catch (Exception e) {
+                    toast("Could not save the file: " + e.getMessage());
+                }
+            }
+            pendingSave = null;
+        } else {
+            super.onActivityResult(request, result, data);
+        }
+    }
+
+    /* ---- Helpers ------------------------------------------------------------ */
+
+    private void openExternal(String url) {
+        if (!(url.startsWith("https://") || url.startsWith("http://"))) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            toast("No app can open that link.");
+        }
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    }
+
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null, null);
+    }
+
+    private static String mimeType(String path) {
+        if (path.endsWith(".html")) return "text/html";
+        if (path.endsWith(".js")) return "text/javascript";
+        if (path.endsWith(".css")) return "text/css";
+        if (path.endsWith(".svg")) return "image/svg+xml";
+        if (path.endsWith(".json")) return "application/json";
+        if (path.endsWith(".png")) return "image/png";
+        return "application/octet-stream";
+    }
+
+    /** What the page can call, as window.ShiftBridge. */
+    private class Bridge {
+        @JavascriptInterface
+        public void fetchText(final String url, final String id) {
+            new Thread(() -> {
+                boolean ok = false;
+                String text;
+                HttpURLConnection c = null;
+                try {
+                    if (!url.startsWith("https://")) throw new IOException("Only https links can be fetched.");
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("User-Agent", "ShiftHours/" + appVersion());
+                    int code = c.getResponseCode();
+                    if (code != 200) throw new IOException("The server answered " + code + ".");
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    try (InputStream in = c.getInputStream()) {
+                        byte[] buf = new byte[8192];
+                        int n, total = 0;
+                        while ((n = in.read(buf)) > 0) {
+                            total += n;
+                            if (total > 5_000_000) throw new IOException("The calendar is too large.");
+                            out.write(buf, 0, n);
+                        }
+                    }
+                    text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                    ok = true;
+                } catch (Exception e) {
+                    text = e.getMessage() != null ? e.getMessage() : e.toString();
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String js = "SA.platform._done(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(text) + ")";
+                runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void saveFile(final String name, final String mime, final String text) {
+            runOnUiThread(() -> {
+                pendingSave = text;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType(mime);
+                i.putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(i, SAVE_FILE);
+                } catch (ActivityNotFoundException e) {
+                    pendingSave = null;
+                    toast("No app on this phone can save files.");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            runOnUiThread(() -> openExternal(url));
+        }
+
+        @JavascriptInterface
+        public String appVersion() {
+            try {
+                PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return p.versionName;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void setBars(final String colour, final boolean dark) {
+            runOnUiThread(() -> {
+                try {
+                    applyBars(Color.parseColor(colour), dark);
+                } catch (IllegalArgumentException ignored) {
+                    // not a colour
+                }
+            });
+        }
+    }
+}

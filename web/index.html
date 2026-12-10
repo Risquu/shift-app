@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#f4f3ef">
+<meta name="description" content="Work out monthly enhanced hours (nights, weekends, bank holidays, overtime, TOIL) from a calendar of shifts, to check payslips.">
+<title>Shift Hours</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=0.1.3">
+</head>
+<body>
+<div id="app"></div>
+<div id="sheet-root"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="ics-file" accept=".ics,.json,text/calendar,application/json" hidden data-ch="ics-file">
+<input type="file" id="backup-file" accept=".json,application/json" hidden data-ch="backup-file">
+<script src="js/dates.js?v=0.1.3"></script>
+<script src="js/holidays.js?v=0.1.3"></script>
+<script src="js/engine.js?v=0.1.3"></script>
+<script src="js/ical.js?v=0.1.3"></script>
+<script src="js/store.js?v=0.1.3"></script>
+<script src="js/platform.js?v=0.1.3"></script>
+<script src="js/ui.js?v=0.1.3"></script>
+</body>
+</html>

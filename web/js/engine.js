@@ -1,0 +1,453 @@
+/* The calculation engine.
+ *
+ * Shifts come from the repeating rota unless a day has been changed by hand
+ * (or by a calendar import), in which case that day's own list replaces the
+ * rota for it. Each shift is cut into pieces at every point where a rate can
+ * change (midnight, the start and end of the night window, the edges of a
+ * sleep-in), so every piece is uniformly night or not, weekend or not, bank
+ * holiday or not, and lies in a single month.
+ *
+ * Pay rules (see the project README):
+ * - every paid hour is paid at base rate; rostered hours are covered by salary;
+ * - night, weekend and bank-holiday bonuses stack additively, per hour;
+ * - extra hours are judged over the rota period: the first
+ *   (full-time - contract) x weeks hours are "additional" (1x), the rest
+ *   overtime (1.5x), filled in date order;
+ * - TOIL earned is unpaid when worked; a shift taken as TOIL is paid as if
+ *   worked, enhancements included.
+ */
+(function (SA) {
+  'use strict';
+  const D = SA.dates;
+  const DAY = D.DAY;
+
+  const KINDS = {
+    'rota':        { label: 'Rostered',       short: 'Rostered',   paid: true,  rostered: true,  extra: false, toil: 0 },
+    'swap':        { label: 'Swap',           short: 'Swap',       paid: true,  rostered: true,  extra: false, toil: 0 },
+    'extra':       { label: 'Extra, paid',    short: 'Extra',      paid: true,  rostered: false, extra: true,  toil: 0 },
+    'toil-earned': { label: 'Extra, as TOIL', short: 'TOIL earned', paid: false, rostered: false, extra: false, toil: 1 },
+    'toil-taken':  { label: 'Taken as TOIL',  short: 'TOIL taken', paid: true,  rostered: true,  extra: false, toil: -1 },
+  };
+  function kind(k) { return KINDS[k] || KINDS.rota; }
+
+  function templateById(state, id) {
+    return (state.templates || []).find(t => t.id === id) || null;
+  }
+
+  /* A shift from a template-like spec {start, end, nextDay, sleep:{start,end}}
+   * starting on the given day. */
+  function specToShift(spec, day, kindName, extra) {
+    const s = D.parseTime(spec.start);
+    let e = D.parseTime(spec.end);
+    if (spec.nextDay || e <= s) e += DAY;
+    const start = day * DAY + s, end = day * DAY + e;
+    const sleep = [];
+    if (spec.sleep && spec.sleep.start && spec.sleep.end) {
+      let ss = day * DAY + D.parseTime(spec.sleep.start);
+      while (ss < start) ss += DAY;
+      let se = day * DAY + D.parseTime(spec.sleep.end);
+      while (se <= ss) se += DAY;
+      if (ss < end) sleep.push({ start: ss, end: Math.min(se, end) });
+    }
+    return Object.assign({ day, start, end, kind: kindName || 'rota', sleep, templateId: null, label: '' }, extra || {});
+  }
+
+  /* ---- The rota ---------------------------------------------------------- */
+
+  const FALLBACK_ANCHOR = D.dayFromYMD(2024, 1, 1); // a Monday
+
+  function rotaAnchor(state) {
+    return state.rota && state.rota.start ? D.parseDate(state.rota.start) : FALLBACK_ANCHOR;
+  }
+  function periodLength(state) { return Math.max(1, (state.rota && state.rota.weeks) || 6) * 7; }
+  function periodIndex(state, day) { return Math.floor((day - rotaAnchor(state)) / periodLength(state)); }
+  function periodRange(state, k) {
+    const first = rotaAnchor(state) + k * periodLength(state);
+    return { first, last: first + periodLength(state) - 1 };
+  }
+
+  function rotaCell(state, day) {
+    const r = state.rota;
+    if (!r || !r.start || !r.cells) return null;
+    return r.cells[D.mod(day - rotaAnchor(state), periodLength(state))] || null;
+  }
+
+  function cellSpec(state, cell) {
+    if (!cell) return null;
+    if (cell.t) return templateById(state, cell.t);
+    return cell.custom || null;
+  }
+
+  function rotaShifts(state, day) {
+    const cell = rotaCell(state, day);
+    const spec = cellSpec(state, cell);
+    if (!spec) return [];
+    return [specToShift(spec, day, 'rota', {
+      templateId: cell.t || null, label: spec.name || 'Custom', source: 'rota',
+    })];
+  }
+
+  /* ---- Days changed by hand ---------------------------------------------- */
+
+  function storedToShift(s, day) {
+    return {
+      day,
+      start: D.parseDateTime(s.start),
+      end: D.parseDateTime(s.end),
+      kind: s.kind || 'rota',
+      sleep: (s.sleep || []).map(w => ({ start: D.parseDateTime(w.start), end: D.parseDateTime(w.end) })),
+      templateId: s.templateId || null,
+      label: s.label || '',
+      source: 'day',
+    };
+  }
+
+  function shiftToStored(sh) {
+    const out = {
+      start: D.isoDateTime(sh.start),
+      end: D.isoDateTime(sh.end),
+      kind: sh.kind || 'rota',
+    };
+    if (sh.sleep && sh.sleep.length) {
+      out.sleep = sh.sleep.map(w => ({ start: D.isoDateTime(w.start), end: D.isoDateTime(w.end) }));
+    }
+    if (sh.templateId) out.templateId = sh.templateId;
+    if (sh.label) out.label = sh.label;
+    return out;
+  }
+
+  function dayRecord(state, day) { return state.days[D.isoDate(day)] || null; }
+  /* Changed by the user or an import (days frozen when the rota changed don't count). */
+  function isChanged(state, day) { const r = dayRecord(state, day); return !!(r && r.shifts && !r.frozen); }
+
+  /* Before the rota changes "from today", write the old rota's shifts into the
+   * past days so the change doesn't rewrite months already paid. */
+  function freezeDays(state, first, last) {
+    for (let d = first; d <= last; d++) {
+      const iso = D.isoDate(d);
+      const rec = state.days[iso];
+      if (rec && rec.shifts) continue;
+      state.days[iso] = Object.assign({}, rec, { shifts: rotaShifts(state, d).map(shiftToStored), frozen: true });
+    }
+  }
+
+  function shiftsForDay(state, day) {
+    const rec = dayRecord(state, day);
+    if (rec && rec.shifts) return rec.shifts.map(s => storedToShift(s, day)).sort((a, b) => a.start - b.start);
+    return rotaShifts(state, day);
+  }
+
+  function shiftsInRange(state, firstDay, lastDay) {
+    const out = [];
+    for (let d = firstDay; d <= lastDay; d++) for (const s of shiftsForDay(state, d)) out.push(s);
+    return out;
+  }
+
+  /* ---- Cutting shifts into pieces --------------------------------------- */
+
+  function nightTest(settings) {
+    const ns = D.parseTime(settings.nightStart), ne = D.parseTime(settings.nightEnd);
+    if (ns === ne) return () => false;
+    return ns > ne ? (t => t >= ns || t < ne) : (t => t >= ns && t < ne);
+  }
+
+  function pieces(shift, settings, isBH) {
+    const ns = D.parseTime(settings.nightStart), ne = D.parseTime(settings.nightEnd);
+    const night = nightTest(settings);
+    const cuts = new Set([shift.start, shift.end]);
+    const inside = c => c > shift.start && c < shift.end;
+    for (let d = D.dayOf(shift.start); d <= D.dayOf(shift.end); d++) {
+      for (const t of [0, ns, ne]) if (inside(d * DAY + t)) cuts.add(d * DAY + t);
+    }
+    for (const w of shift.sleep || []) {
+      if (inside(w.start)) cuts.add(w.start);
+      if (inside(w.end)) cuts.add(w.end);
+    }
+    const pts = [...cuts].sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      if (b <= a) continue;
+      const day = D.dayOf(a);
+      out.push({
+        start: a, end: b, minutes: b - a, day,
+        night: night(a - day * DAY),
+        weekend: D.weekday(day) >= 5,
+        bh: isBH(day),
+        sleep: (shift.sleep || []).some(w => a >= w.start && b <= w.end),
+      });
+    }
+    return out;
+  }
+
+  function sleepMinutes(sh) {
+    return (sh.sleep || []).reduce((s, w) => s + Math.max(0, Math.min(w.end, sh.end) - Math.max(w.start, sh.start)), 0);
+  }
+  function paidLength(sh) { return (sh.end - sh.start) - sleepMinutes(sh); }
+
+  /* ---- Extra hours: additional or overtime ------------------------------ */
+
+  function headroom(state) {
+    const s = state.settings;
+    return Math.max(0, Math.round((Number(s.fullTimeHours) - Number(s.contractHours)) * (state.rota.weeks || 6) * 60));
+  }
+
+  /* Fill the period's additional-hours allowance with its extra hours in date
+   * order; whatever doesn't fit is overtime. */
+  function extraAllocation(state, k, isBH) {
+    const { first, last } = periodRange(state, k);
+    const pStart = first * DAY, pEnd = (last + 1) * DAY;
+    const room = headroom(state);
+    const ps = [];
+    for (const sh of shiftsInRange(state, first - 2, last)) {
+      if (!kind(sh.kind).extra) continue;
+      for (const p of pieces(sh, state.settings, isBH)) {
+        if (!p.sleep && p.start >= pStart && p.end <= pEnd) ps.push(p);
+      }
+    }
+    ps.sort((a, b) => a.start - b.start);
+    let left = room;
+    const out = [];
+    for (const p of ps) {
+      const add = Math.min(left, p.minutes);
+      left -= add;
+      if (add > 0) out.push({ start: p.start, end: p.start + add, cls: 'additional' });
+      if (p.minutes > add) out.push({ start: p.start + add, end: p.end, cls: 'overtime' });
+    }
+    return { k, first, last, headroom: room, used: room - left, out };
+  }
+
+  function allocationsBetween(state, firstDay, lastDay, isBH) {
+    const out = [];
+    for (let k = periodIndex(state, firstDay); k <= periodIndex(state, lastDay); k++) {
+      for (const a of extraAllocation(state, k, isBH).out) out.push(a);
+    }
+    return out;
+  }
+
+  /* ---- Per shift ---------------------------------------------------------- */
+
+  /* The whole of one shift, wherever its hours fall. */
+  function describeShift(state, sh, isBH) {
+    isBH = isBH || SA.holidays.checker(state.settings);
+    const k = kind(sh.kind);
+    const r = { paid: 0, worked: 0, night: 0, weekend: 0, bh: 0, sleep: 0, additional: 0, overtime: 0, toil: 0 };
+    for (const p of pieces(sh, state.settings, isBH)) {
+      if (p.sleep) { r.sleep += p.minutes; continue; }
+      r.worked += p.minutes;
+      if (!k.paid) continue;
+      r.paid += p.minutes;
+      if (p.night) r.night += p.minutes;
+      if (p.weekend) r.weekend += p.minutes;
+      if (p.bh) r.bh += p.minutes;
+    }
+    if (k.extra) {
+      for (const a of allocationsBetween(state, D.dayOf(sh.start), D.dayOf(sh.end - 1), isBH)) {
+        if (a.start >= sh.start && a.end <= sh.end) r[a.cls] += a.end - a.start;
+      }
+    }
+    if (k.toil) r.toil = k.toil * paidLength(sh);
+    return r;
+  }
+
+  /* ---- TOIL --------------------------------------------------------------- */
+
+  function toilEntries(state) {
+    const out = [];
+    for (const iso of Object.keys(state.days)) {
+      const rec = state.days[iso];
+      if (!rec.shifts) continue;
+      const day = D.parseDate(iso);
+      for (const s of rec.shifts) {
+        const k = kind(s.kind);
+        if (!k.toil) continue;
+        const sh = storedToShift(s, day);
+        out.push({ day, minutes: k.toil * paidLength(sh), source: 'shift', kind: s.kind, label: s.label || '', shift: sh });
+      }
+    }
+    (state.toil || []).forEach((t, i) => {
+      out.push({
+        day: D.parseDate(t.date), minutes: (t.type === 'taken' ? -1 : 1) * Number(t.minutes || 0),
+        source: 'manual', kind: t.type === 'taken' ? 'toil-taken' : 'toil-earned', label: t.note || '', index: i,
+      });
+    });
+    return out.sort((a, b) => a.day - b.day || b.minutes - a.minutes);
+  }
+
+  function toilBalance(state, uptoDay) {
+    return toilEntries(state).filter(e => uptoDay == null || e.day <= uptoDay).reduce((s, e) => s + e.minutes, 0);
+  }
+
+  /* ---- Months ------------------------------------------------------------- */
+
+  function monthSummary(state, y, m) {
+    const isBH = SA.holidays.checker(state.settings);
+    const { first, last } = D.monthRange(y, m);
+    const mStart = first * DAY, mEnd = (last + 1) * DAY;
+    const t = {
+      paid: 0, rostered: 0, extra: 0, night: 0, weekend: 0, bh: 0, additional: 0, overtime: 0,
+      sleepIns: 0, sleep: 0, toilEarned: 0, toilTaken: 0,
+    };
+    const rows = [], crossing = [];
+    const allocs = allocationsBetween(state, first, last, isBH);
+
+    for (const sh of shiftsInRange(state, first - 2, last)) {
+      const k = kind(sh.kind);
+      const row = {
+        shift: sh, paid: 0, night: 0, weekend: 0, bh: 0, additional: 0, overtime: 0,
+        sleep: 0, sleepIns: 0, toil: 0, inside: 0, outside: 0,
+      };
+      for (const p of pieces(sh, state.settings, isBH)) {
+        const inMonth = p.start >= mStart && p.end <= mEnd;
+        if (p.sleep) { if (inMonth) row.sleep += p.minutes; continue; }
+        if (inMonth) row.inside += p.minutes; else row.outside += p.minutes;
+        if (!inMonth || !k.paid) continue;
+        row.paid += p.minutes;
+        if (p.night) row.night += p.minutes;
+        if (p.weekend) row.weekend += p.minutes;
+        if (p.bh) row.bh += p.minutes;
+      }
+      for (const w of sh.sleep || []) if (w.start >= mStart && w.start < mEnd) row.sleepIns++;
+      if (k.extra) {
+        for (const a of allocs) {
+          if (a.start >= sh.start && a.end <= sh.end && a.start >= mStart && a.end <= mEnd) row[a.cls] += a.end - a.start;
+        }
+      }
+      if (k.toil && sh.day >= first && sh.day <= last) row.toil = k.toil * paidLength(sh);
+      if (!row.inside && !row.sleep && !row.sleepIns && !row.toil) continue;
+
+      rows.push(row);
+      t.paid += row.paid;
+      if (k.rostered) t.rostered += row.paid;
+      if (k.extra) t.extra += row.paid;
+      t.night += row.night; t.weekend += row.weekend; t.bh += row.bh;
+      t.additional += row.additional; t.overtime += row.overtime;
+      t.sleep += row.sleep; t.sleepIns += row.sleepIns;
+      if (row.toil > 0) t.toilEarned += row.toil;
+      if (row.toil < 0) t.toilTaken -= row.toil;
+      if (row.inside && row.outside) crossing.push(row);
+    }
+
+    for (const e of toilEntries(state)) {
+      if (e.source !== 'manual' || e.day < first || e.day > last) continue;
+      if (e.minutes > 0) t.toilEarned += e.minutes; else t.toilTaken -= e.minutes;
+    }
+
+    const r = state.settings.rates;
+    const value = (t.night * r.night + t.weekend * r.weekend + t.bh * r.bankHoliday +
+      t.additional * r.additional + t.overtime * r.overtime) / 60;
+    const next = D.addMonths(y, m, 1);
+    return {
+      y, m, first, last, totals: t, rows, crossing, value,
+      toilBalance: toilBalance(state, last),
+      payday: payday(state, next.y, next.m),
+      periods: periodsBetween(state, first, last),
+    };
+  }
+
+  /* ---- Pay ------------------------------------------------------------------ */
+
+  /* Hourly rate: as entered, or annual pay (pro rata) / 52.14 weeks / contracted hours. */
+  function hourlyRate(state) {
+    const s = state.settings;
+    if (Number(s.hourlyRate) > 0) return Number(s.hourlyRate);
+    if (!(Number(s.annualPay) > 0) || !(Number(s.contractHours) > 0)) return null;
+    return Number(s.annualPay) / (365 / 7) / Number(s.contractHours);
+  }
+
+  /* Pay day: the 26th (a setting), or the last working day before it. */
+  function payday(state, y, m) {
+    const isBH = SA.holidays.checker(state.settings);
+    const dom = Math.min(Math.max(1, Math.round(Number(state.settings.payDay) || 26)), D.daysInMonth(y, m));
+    let d = D.dayFromYMD(y, m, dom);
+    while (D.weekday(d) >= 5 || isBH(d)) d--;
+    return d;
+  }
+
+  /* Gross pay on the pay day after month (y, m): that month's enhancements and
+   * extra hours (paid a month in arrears) plus the pay day month's salary. */
+  function payForecast(state, y, m, summary) {
+    const rate = hourlyRate(state);
+    if (!rate) return null;
+    const s = state.settings, r = s.rates;
+    const t = (summary || monthSummary(state, y, m)).totals;
+    const next = D.addMonths(y, m, 1);
+    const money = x => Math.round(x * 100) / 100;
+    const lines = [];
+    const salary = Number(s.annualPay) > 0 ? money(Number(s.annualPay) / 12) : null;
+    if (salary != null) lines.push({ key: 'salary', label: 'Salary for ' + D.monthName(next.m), amount: salary });
+    const add = (key, label, minutes, mult) => {
+      if (minutes) lines.push({ key, label, hours: minutes / 60, mult, amount: money(minutes / 60 * rate * mult) });
+    };
+    add('night', 'Night', t.night, r.night);
+    add('weekend', 'Weekend', t.weekend, r.weekend);
+    add('bh', 'Bank holiday', t.bh, r.bankHoliday);
+    add('additional', 'Additional hours', t.additional, r.additional);
+    add('overtime', 'Overtime', t.overtime, r.overtime);
+    if (t.sleepIns && Number(s.sleepInPay) > 0) {
+      lines.push({ key: 'sleep', label: 'Sleep-ins', count: t.sleepIns, amount: money(t.sleepIns * Number(s.sleepInPay)) });
+    }
+    return {
+      y, m, rate, payday: payday(state, next.y, next.m), lines, salary,
+      total: money(lines.reduce((a, l) => a + l.amount, 0)),
+      sleepInsMissing: !!(t.sleepIns && !(Number(s.sleepInPay) > 0)),
+    };
+  }
+
+  /* The month whose hours the next pay day pays for. */
+  function nextPayMonth(state, day) {
+    const t = D.ymd(day);
+    if (day <= payday(state, t.y, t.m)) return D.addMonths(t.y, t.m, -1);
+    return { y: t.y, m: t.m };
+  }
+
+  /* ---- Rota periods ------------------------------------------------------- */
+
+  function periodSummary(state, k, isBH) {
+    isBH = isBH || SA.holidays.checker(state.settings);
+    const { first, last } = periodRange(state, k);
+    let planned = 0, rostered = 0, toilEarned = 0, toilTaken = 0;
+    for (let d = first; d <= last; d++) {
+      for (const sh of rotaShifts(state, d)) planned += paidLength(sh);
+      for (const sh of shiftsForDay(state, d)) {
+        const kk = kind(sh.kind);
+        if (kk.rostered) rostered += paidLength(sh);
+        if (kk.toil > 0) toilEarned += paidLength(sh);
+        if (kk.toil < 0) toilTaken += paidLength(sh);
+      }
+    }
+    const alloc = extraAllocation(state, k, isBH);
+    const sum = cls => alloc.out.filter(a => a.cls === cls).reduce((s, a) => s + a.end - a.start, 0);
+    return {
+      k, first, last, weeks: state.rota.weeks,
+      contracted: Math.round(Number(state.settings.contractHours) * state.rota.weeks * 60),
+      planned, rostered, toilEarned, toilTaken,
+      headroom: alloc.headroom, additional: sum('additional'), overtime: sum('overtime'),
+    };
+  }
+
+  function periodsBetween(state, firstDay, lastDay) {
+    if (!state.rota || !state.rota.start) return [];
+    const isBH = SA.holidays.checker(state.settings);
+    const out = [];
+    for (let k = periodIndex(state, firstDay); k <= periodIndex(state, lastDay); k++) out.push(periodSummary(state, k, isBH));
+    return out;
+  }
+
+  /* Average weekly hours of the rota as set up (ignoring changes to days). */
+  function rotaAverage(state) {
+    if (!state.rota || !state.rota.start) return 0;
+    const a = rotaAnchor(state);
+    let total = 0;
+    for (let d = a; d < a + periodLength(state); d++) for (const sh of rotaShifts(state, d)) total += paidLength(sh);
+    return total / state.rota.weeks;
+  }
+
+  SA.engine = {
+    KINDS, kind, templateById, specToShift, rotaAnchor, periodLength, periodIndex, periodRange,
+    rotaCell, cellSpec, rotaShifts, storedToShift, shiftToStored, dayRecord, isChanged, freezeDays,
+    shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
+    describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
+    hourlyRate, payday, payForecast, nextPayMonth,
+  };
+})(window.SA = window.SA || {});

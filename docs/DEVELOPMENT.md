@@ -1,0 +1,39 @@
+# Shift Hours: for developers
+
+## Pay rules
+
+These are the defaults; the rates, night hours, contract and pay day are settings.
+
+- Every hour of a shift is paid (no unpaid breaks). Rostered hours are covered by salary.
+- Bonuses stack, per hour: night (20:00 to 06:00) +0.33, weekend (Saturday 00:00 to Monday 00:00) +0.5, bank holiday +1.
+- Extra hours are judged over the rota cycle (6 weeks by default): on a contract under 37 hours, the first (37 − contract) × 6 extra hours are additional hours at 1×, and the rest is overtime at 1.5×. Bonuses still apply on top.
+- Hours belong to the month they're worked in, so a night shift on the 31st is split at midnight. A month's enhancements are paid on the 26th of the next month, or the last working day before it.
+- Bank holidays for England and Wales are worked out each year. When Christmas, Boxing Day or New Year's Day falls at a weekend, the rate is paid on the actual day and the substitute weekday (a setting).
+- TOIL: extra time can be banked instead of paid. A rostered shift taken as TOIL is paid as if worked, enhancements included.
+- Sleep-ins are counted separately and are not part of the hourly totals.
+
+## Layout
+
+- `web/`: the app itself, plain HTML, CSS and JavaScript with no build step.
+  - `js/engine.js`: shifts, the rota, cutting shifts at every rate boundary, monthly and rota-period totals, the pay forecast.
+  - `js/holidays.js`: bank holidays for England and Wales.
+  - `js/ical.js`: reading a calendar feed and comparing it with the calendar.
+  - `js/ui.js`: the interface. `js/store.js`: saving, backups. `js/platform.js`: the bridge to the Android app, and the update check.
+  - `tests/`: the engine's tests, each checked against hours worked out by hand.
+- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups and opens update downloads.
+- `tools/`: `test.sh` runs the tests in headless Edge; `build-apk.sh` builds the APK with the Android SDK's own tools (no Gradle).
+
+## Building
+
+In Git Bash, with Android Studio installed (for its SDK and Java):
+
+```sh
+sh tools/test.sh        # engine tests
+sh tools/build-apk.sh   # android/build/shift-hours-<version>.apk
+```
+
+The version lives in `web/js/platform.js` (`SA.VERSION`); change the `?v=` tags in `web/index.html` with it. Raise it for each release: the version code is worked out from it, and Android only installs an update with a higher one, signed with the same key.
+
+## Updates
+
+The app checks this repository's latest GitHub release once a day and offers its APK when the version is newer. Installing it over the old one keeps all data.
