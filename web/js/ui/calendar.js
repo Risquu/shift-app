@@ -1,0 +1,281 @@
+/* The calendar, its month cards, and the day sheet with its shift editors. */
+(function (SA) {
+  'use strict';
+  const A = SA.app, D = SA.dates, E = SA.engine, H = SA.holidays;
+  const esc = A.esc, hrs = A.hrs, money = A.money;
+
+  const KIND_ORDER = ['rota', 'swap', 'extra', 'toil-earned', 'toil-taken'];
+  const KIND_HELP = {
+    'rota': 'Part of your rota, covered by your salary.',
+    'swap': 'Worked in place of a rostered shift you gave away.',
+    'extra': 'Picked up, or extra time: paid as additional hours or overtime.',
+    'toil-earned': 'Extra time banked as TOIL, not paid now.',
+    'toil-taken': 'A rostered shift you took off with TOIL: paid as if worked.',
+  };
+
+  /* ---- The month -------------------------------------------------------- */
+
+  A.VIEWS.calendar = function () {
+    const ui = A.ui, state = A.state;
+    const { first, last } = D.monthRange(ui.y, ui.m);
+    const gridStart = first - D.weekday(first), gridEnd = last + 6 - D.weekday(last);
+    const isBH = H.checker(state.settings);
+    let cells = '';
+    for (let d = gridStart; d <= gridEnd; d++) {
+      const shifts = E.shiftsForDay(state, d);
+      const bh = isBH.info(d);
+      const changed = E.isChanged(state, d);
+      const cls = ['day', (d < first || d > last) && 'other', D.weekday(d) >= 5 && 'wkend', bh && 'bh',
+        d === A.today && 'today', changed && 'changed'].filter(Boolean).join(' ');
+      const label = D.fmtDate(d, true) + (shifts.length ? ', ' + shifts.length + (shifts.length > 1 ? ' shifts' : ' shift') : '') +
+        (bh ? ', ' + bh.name : '') + (changed ? ', changed' : '');
+      cells += '<button class="' + cls + '" data-act="day" data-d="' + d + '" aria-label="' + esc(label) + '">' +
+        '<span class="num">' + D.ymd(d).d + '</span>' + shifts.map(sh => A.chip(sh)).join('') + '</button>';
+    }
+    const sum = E.monthSummary(state, ui.y, ui.m);
+    return A.monthNav('<button class="btn small" data-act="import-open">Import</button>') + '<main>' + updateBanner() + setupCard() +
+      '<div class="cal"><div class="wk">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => '<span>' + x + '</span>').join('') +
+      '</div><div class="grid">' + cells + '</div></div>' +
+      '<div class="legend"><span><i class="lb"></i>Bank holiday</span><span><i class="lc"></i>Changed from the rota</span>' +
+      '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + nextPayCard() : hoursCard(sum)) + '</main>';
+  };
+
+  function updateBanner() {
+    const u = A.ui.update;
+    if (!u || !u.newer) return '';
+    return '<div class="banner"><span>Version ' + esc(u.latest) + ' is available.</span>' +
+      '<button class="btn small" data-act="download-update">Download</button></div>';
+  }
+
+  function setupCard() {
+    if (A.state.rota.start) return '';
+    return '<section class="card"><h2>Set up your rota</h2>' +
+      '<p>Enter your repeating rota and the calendar fills itself; then change single days as they happen. ' +
+      'No repeating rota? Import your shifts from Quinyx each month instead.</p>' +
+      '<div class="actions"><button class="btn primary" data-act="view" data-v="rota">Build my own rota</button>' +
+      '<button class="btn" data-act="quick-setup">3 on, 3 off</button>' +
+      '<button class="btn" data-act="import-open">Import a calendar</button></div></section>';
+  }
+
+  function monthCard(sum) {
+    const t = sum.totals;
+    const tiles = [['Night', t.night], ['Weekend', t.weekend], ['Bank holiday', t.bh], ['Additional', t.additional], ['Overtime', t.overtime]];
+    return '<section class="card"><h2>' + D.monthName(sum.m) + ' in hours<small>paid ' + D.fmtDate(sum.payday) + '</small></h2>' +
+      '<div class="tiles">' + tiles.map(([l, v]) => '<div class="tile"><span class="v">' + hrs(v) + '</span><span class="l">' + l + '</span></div>').join('') +
+      '<div class="tile"><span class="v">' + hrs(sum.toilBalance) + '</span><span class="l">TOIL balance</span></div></div>' +
+      '<button class="link" data-act="view" data-v="summary">Full summary, shift by shift</button></section>';
+  }
+
+  /* With pay switched off: just hours worked and TOIL. */
+  function hoursCard(sum) {
+    return '<section class="card"><h2>' + D.monthName(sum.m) + '</h2><div class="tiles">' +
+      '<div class="tile"><span class="v">' + hrs(sum.totals.paid) + '</span><span class="l">Hours worked</span></div>' +
+      '<div class="tile"><span class="v">' + hrs(sum.toilBalance) + '</span><span class="l">TOIL balance</span></div></div></section>';
+  }
+
+  function nextPayCard() {
+    const pm = E.nextPayMonth(A.state, A.today);
+    const f = E.payForecast(A.state, pm.y, pm.m);
+    if (!f) return '';
+    const net = f.deductions ? f.deductions.net : f.total;
+    return '<section class="card"><h2>Next pay<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
+      '<p><span class="big">' + money(net) + '</span> take-home</p>' +
+      '<p class="small muted">' + money(f.total) + ' before deductions: salary for ' + D.monthName(D.addMonths(pm.y, pm.m, 1).m) + ' plus ' +
+      D.monthName(pm.m) + '\'s enhancements and extra hours. An estimate. ' +
+      '<button class="link" data-act="pay-detail" data-y="' + pm.y + '" data-m="' + pm.m + '">Details</button></p></section>';
+  }
+
+  /* ---- A day ------------------------------------------------------------- */
+
+  A.SHEETS.day = function (s) {
+    const d = s.d, state = A.state;
+    const isBH = H.checker(state.settings);
+    const bh = isBH.info(d);
+    const shifts = E.shiftsForDay(state, d);
+    const rec = E.dayRecord(state, d);
+    const changed = E.isChanged(state, d);
+    const cards = shifts.map((sh, i) => shiftCard(sh, i, d, isBH)).join('') ||
+      '<p class="muted">No shift' + (E.rotaShifts(state, d).length ? ' (your rota has one here, removed for this day)' : '') + '.</p>';
+    const tags = (bh ? '<span class="tag bh">' + esc(bh.name) + '</span>' : '') + (changed ? '<span class="tag">Changed from the rota</span>' : '');
+    const canAdjust = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap' || sh.kind === 'extra');
+    return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + cards +
+      '<div class="actions"><button class="btn" data-act="add-shift" data-d="' + d + '">Add a shift</button>' +
+      (canAdjust ? '<button class="btn" data-act="early-late" data-d="' + d + '">Came in early or stayed late</button>' : '') +
+      (changed ? '<button class="btn ghost" data-act="reset-day" data-d="' + d + '">Back to the rota</button>' : '') + '</div>' +
+      '<label class="field"><span>Note</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="For example: swapped with a colleague">' +
+      esc(rec && rec.note || '') + '</textarea></label></div>';
+  };
+
+  function shiftCard(sh, i, d, isBH) {
+    const k = E.kind(sh.kind);
+    const r = E.describeShift(A.state, sh, isBH);
+    const t = A.tplOf(sh);
+    const bits = (A.payOn() ? [['Night', r.night], ['Weekend', r.weekend], ['Bank holiday', r.bh], ['Sleep-in', r.sleep],
+      ['Additional', r.additional], ['Overtime', r.overtime]] : [['Sleep-in', r.sleep]]).filter(b => b[1]);
+    const toil = r.toil ? '<span class="tag toil">TOIL ' + (r.toil > 0 ? '+' : '−') + hrs(Math.abs(r.toil)) + '</span>' : '';
+    const act = (a, label, cls) => '<button class="btn small' + (cls ? ' ' + cls : '') + '" data-act="' + a + '" data-d="' + d + '" data-i="' + i + '">' + label + '</button>';
+    return '<article class="shift">' + A.chip(sh) + '<div class="grow">' +
+      '<div class="title">' + esc(sh.label || (t && t.name) || 'Shift') + '<span class="kind">' + k.label + '</span></div>' +
+      '<div class="times">' + A.timesText(sh) + ' · ' + hrs(k.paid ? r.paid : r.worked) + ' h' + (k.paid ? '' : ' unpaid') + '</div>' +
+      '<div class="bits">' + bits.map(([l, v]) => '<span>' + l + ' ' + hrs(v) + '</span>').join('') + toil + '</div>' +
+      '<div class="row-actions">' + act('edit-shift', 'Edit') +
+      (sh.kind === 'rota' || sh.kind === 'swap' ? act('toil-shift', 'Take as TOIL') : '') +
+      (sh.kind === 'toil-taken' ? act('untoil-shift', 'Worked it after all') : '') +
+      act('remove-shift', 'Remove', 'ghost') + '</div></div></article>';
+  }
+
+  /* Write a day's shifts (without saving: callers go through A.undoable). */
+  function writeDay(d, shifts) {
+    const iso = D.isoDate(d);
+    const rec = Object.assign({}, A.state.days[iso]);
+    rec.shifts = shifts.slice().sort((a, b) => a.start - b.start).map(E.shiftToStored);
+    delete rec.frozen;
+    A.state.days[iso] = rec;
+  }
+
+  function editDay(el, label, fn) {
+    const d = A.dayOf(el);
+    A.undoable(label, () => {
+      const list = E.shiftsForDay(A.state, d);
+      fn(list, A.idx(el));
+      writeDay(d, list);
+    });
+  }
+
+  function kindRadios(selected) {
+    return '<fieldset class="kinds"><legend>Counts as</legend>' + KIND_ORDER.map(k =>
+      '<label class="radio"><input type="radio" name="kind" value="' + k + '" required' + (k === selected ? ' checked' : '') + '>' +
+      '<span>' + E.KINDS[k].label + '<small>' + KIND_HELP[k] + '</small></span></label>').join('') + '</fieldset>';
+  }
+
+  A.SHEETS.shift = function (s) {
+    const d = s.d;
+    const sh = s.i == null ? null : E.shiftsForDay(A.state, d)[s.i];
+    const tpls = A.state.templates;
+    let v;
+    if (sh) {
+      const sd = D.dayOf(sh.start);
+      v = {
+        tpl: sh.templateId || '', start: D.fmtTime(sh.start), end: D.fmtTime(sh.end),
+        startNext: sd > d, endNext: D.dayOf(sh.end) > sd, kind: sh.kind, label: sh.label || '',
+        sleep: sh.sleep[0] ? { start: D.fmtTime(sh.sleep[0].start), end: D.fmtTime(sh.sleep[0].end) } : null,
+      };
+    } else {
+      const t = tpls[0];
+      v = {
+        tpl: t ? t.id : '', start: t ? t.start : '09:00', end: t ? t.end : '17:00', startNext: false,
+        endNext: t ? (!!t.nextDay || D.parseTime(t.end) <= D.parseTime(t.start)) : false,
+        kind: null, label: '', sleep: t && t.sleep ? t.sleep : null,
+      };
+    }
+    return A.sheetHead(sh ? 'Edit shift' : 'Add a shift', '<span class="tag">' + D.fmtDate(d) + '</span>') +
+      '<form class="body" data-form="shift" data-d="' + d + '" data-i="' + (s.i == null ? '' : s.i) + '">' +
+      '<label class="field"><span>Shift</span><select name="tpl" data-ch="pick-tpl"><option value="">Custom times</option>' +
+      tpls.map(t => '<option value="' + esc(t.id) + '"' + (t.id === v.tpl ? ' selected' : '') + '>' + esc(t.name) + ' (' + t.start + '–' + t.end + ')</option>').join('') +
+      '</select></label>' +
+      '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + v.start + '"></label>' +
+      '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + v.end + '"></label></div>' +
+      '<label class="check"><input type="checkbox" name="endNext"' + (v.endNext ? ' checked' : '') + '><span>Ends the next day' +
+      '<small>Set automatically when it ends earlier than it starts; tick it for shifts over 24 hours.</small></span></label>' +
+      '<label class="check"><input type="checkbox" name="startNext"' + (v.startNext ? ' checked' : '') + '><span>Starts the day after ' +
+      D.weekdayName(d) + '<small>For time added after a night shift, for example.</small></span></label>' +
+      '<label class="check"><input type="checkbox" name="hasSleep"' + (v.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
+      '<div class="two"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (v.sleep ? v.sleep.start : '23:00') + '"></label>' +
+      '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (v.sleep ? v.sleep.end : '07:00') + '"></label></div>' +
+      kindRadios(v.kind) +
+      '<label class="field"><span>Label (optional)</span><input name="label" value="' + esc(v.label) + '" placeholder="For example: covering a colleague"></label>' +
+      '<div class="actions"><button class="btn primary" type="submit">Save</button>' +
+      '<button class="btn ghost" type="button" data-act="day" data-d="' + d + '">Back</button></div></form>';
+  };
+
+  A.SHEETS.earlylate = s => A.sheetHead('Came in early or stayed late', '<span class="tag">' + D.fmtDate(s.d) + '</span>') +
+    '<form class="body" data-form="earlylate" data-d="' + s.d + '">' +
+    '<div class="two"><label class="field"><span>Came in early by (minutes)</span><input type="number" name="early" min="0" step="5" value="0" inputmode="numeric"></label>' +
+    '<label class="field"><span>Stayed late by (minutes)</span><input type="number" name="late" min="0" step="5" value="60" inputmode="numeric"></label></div>' +
+    '<fieldset class="kinds"><legend>Counts as</legend>' +
+    '<label class="radio"><input type="radio" name="as" value="extra" required><span>Paid extra time<small>' + KIND_HELP.extra + '</small></span></label>' +
+    '<label class="radio"><input type="radio" name="as" value="toil-earned" required><span>TOIL<small>' + KIND_HELP['toil-earned'] + '</small></span></label></fieldset>' +
+    '<div class="actions"><button class="btn primary" type="submit">Add</button>' +
+    '<button class="btn ghost" type="button" data-act="day" data-d="' + s.d + '">Back</button></div></form>';
+
+  /* ---- Handlers ---------------------------------------------------------- */
+
+  Object.assign(A.CLICK, {
+    'day': el => A.openSheet({ type: 'day', d: A.dayOf(el) }),
+    'add-shift': el => A.openSheet({ type: 'shift', d: A.dayOf(el), i: null }),
+    'edit-shift': el => A.openSheet({ type: 'shift', d: A.dayOf(el), i: A.idx(el) }),
+    'early-late': el => A.openSheet({ type: 'earlylate', d: A.dayOf(el) }),
+    // Remember what the shift was, so "worked it after all" puts a swap back as a swap.
+    'toil-shift': el => editDay(el, 'Shift taken as TOIL', (list, i) => { list[i] = Object.assign({}, list[i], { kind: 'toil-taken', was: list[i].kind }); }),
+    'untoil-shift': el => editDay(el, 'Shift back as worked', (list, i) => { list[i] = Object.assign({}, list[i], { kind: list[i].was || 'rota', was: null }); }),
+    'remove-shift': el => editDay(el, 'Shift removed', (list, i) => { list.splice(i, 1); }),
+    'reset-day': el => {
+      const iso = D.isoDate(A.dayOf(el));
+      A.undoable('Day back to the rota', () => {
+        const rec = Object.assign({}, A.state.days[iso]);
+        delete rec.shifts; delete rec.frozen; delete rec.importSig;
+        if (rec.note) A.state.days[iso] = rec; else delete A.state.days[iso];
+      });
+    },
+    'pay-detail': el => { A.ui.y = Number(el.dataset.y); A.ui.m = Number(el.dataset.m); A.ui.view = 'summary'; A.render(); window.scrollTo(0, 0); },
+  });
+
+  Object.assign(A.CHANGE, {
+    'day-note': el => {
+      const iso = D.isoDate(A.dayOf(el));
+      const rec = Object.assign({}, A.state.days[iso]);
+      const note = el.value.trim();
+      if (note) rec.note = note; else delete rec.note;
+      if (Object.keys(rec).length) A.state.days[iso] = rec; else delete A.state.days[iso];
+      A.save();
+    },
+    'pick-tpl': el => {
+      const f = el.form, t = E.templateById(A.state, el.value);
+      if (!t) return;
+      f.start.value = t.start; f.end.value = t.end;
+      f.endNext.checked = !!t.nextDay || D.parseTime(t.end) <= D.parseTime(t.start);
+      f.hasSleep.checked = !!t.sleep;
+      if (t.sleep) { f.sleepStart.value = t.sleep.start; f.sleepEnd.value = t.sleep.end; }
+    },
+  });
+
+  // Day notes save as they are typed.
+  document.addEventListener('input', e => {
+    const el = e.target.closest && e.target.closest('textarea[data-ch="day-note"]');
+    if (el) A.CHANGE['day-note'](el);
+  });
+
+  Object.assign(A.FORMS, {
+    'shift': (f, form) => {
+      const d = Number(form.dataset.d), i = form.dataset.i === '' ? null : Number(form.dataset.i);
+      const tplId = f.get('tpl') || null, t = tplId ? E.templateById(A.state, tplId) : null;
+      const spec = { start: f.get('start'), end: f.get('end'), nextDay: !!f.get('endNext') };
+      if (f.get('hasSleep')) spec.sleep = { start: f.get('sleepStart'), end: f.get('sleepEnd') };
+      const same = t && t.start === spec.start && t.end === spec.end;
+      const sh = E.specToShift(spec, d + (f.get('startNext') ? 1 : 0), f.get('kind'), {
+        templateId: same ? t.id : null, label: (f.get('label') || '').trim() || (same ? '' : (t ? t.name + ' (changed times)' : '')),
+      });
+      sh.day = d;
+      A.ui.sheet = { type: 'day', d };
+      A.undoable(i == null ? 'Shift added' : 'Shift changed', () => {
+        const list = E.shiftsForDay(A.state, d);
+        if (i == null) list.push(sh); else list[i] = sh;
+        writeDay(d, list);
+      });
+    },
+    'earlylate': (f, form) => {
+      const d = Number(form.dataset.d);
+      const early = Math.max(0, Math.round(Number(f.get('early')) || 0)), late = Math.max(0, Math.round(Number(f.get('late')) || 0));
+      const kind = f.get('as');
+      const list = E.shiftsForDay(A.state, d);
+      const main = list.find(s => s.kind === 'rota' || s.kind === 'swap' || s.kind === 'extra');
+      if (!main || (!early && !late)) { A.toast('Nothing to add.'); return; }
+      A.ui.sheet = { type: 'day', d };
+      A.undoable('Extra time added', () => {
+        if (early) list.push({ day: d, start: main.start - early, end: main.start, sleep: [], kind, label: 'Came in early', templateId: null });
+        if (late) list.push({ day: d, start: main.end, end: main.end + late, sleep: [], kind, label: 'Stayed late', templateId: null });
+        writeDay(d, list);
+      });
+    },
+  });
+})(window.SA = window.SA || {});

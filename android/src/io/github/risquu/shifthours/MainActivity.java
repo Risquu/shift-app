@@ -336,6 +336,21 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void shareText(final String subject, final String text) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                i.putExtra(Intent.EXTRA_TEXT, text);
+                try {
+                    startActivity(Intent.createChooser(i, subject));
+                } catch (ActivityNotFoundException e) {
+                    toast("No app on this phone can share text.");
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void openUrl(final String url) {
             runOnUiThread(() -> openExternal(url));
         }

@@ -53,7 +53,7 @@ Tap any day on the calendar to:
 - **Take as TOIL**: a rostered shift you took off
 - **Edit** times, or **Remove** a shift you swapped away
 
-Changed days are underlined in orange.
+Changed days are underlined in orange. Changed something by mistake? Tap **Undo** in the bar that appears.
 
 <br clear="right">
 
@@ -62,6 +62,9 @@ Changed days are underlined in orange.
 <img src="docs/images/6-summary.jpg" width="260" align="right" alt="The monthly summary">
 
 Open **Summary** for the month. It lists the hours for each enhancement, ready to compare with the units on the payslip that pays for that month (the 26th of the next month).
+
+- **Check against my payslip:** type in the payslip's units. Each line that matches gets a tick; any difference is shown.
+- **Share** (top right): sends the month's hours and shifts, not your pay, for example to raise a query with payroll.
 
 To see your next take-home pay, fill in **Settings**:
 - **Pay:** your hourly rate, the salary for your hours, or the full-time salary.
@@ -77,4 +80,4 @@ It's an estimate, so check it against your payslip.
 - **TOIL** keeps your balance: time banked from the calendar plus anything you add on the TOIL screen.
 - Bank holidays are filled in automatically.
 
-For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Free and open source under the [MIT licence](LICENSE). For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

@@ -98,6 +98,7 @@
       sleep: (s.sleep || []).map(w => ({ start: D.parseDateTime(w.start), end: D.parseDateTime(w.end) })),
       templateId: s.templateId || null,
       label: s.label || '',
+      was: s.was || null, // the kind before it was taken as TOIL
       source: 'day',
     };
   }
@@ -113,6 +114,7 @@
     }
     if (sh.templateId) out.templateId = sh.templateId;
     if (sh.label) out.label = sh.label;
+    if (sh.was) out.was = sh.was;
     return out;
   }
 

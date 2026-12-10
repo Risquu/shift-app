@@ -25,21 +25,33 @@ The figures live in a table per tax year, with their sources in the file's heade
   - `js/holidays.js`: bank holidays for England and Wales.
   - `js/deductions.js`: tax, NI, pension, student loans and other deductions.
   - `js/ical.js`: reading a calendar feed and comparing it with the calendar.
-  - `js/ui.js`: the interface. `js/store.js`: saving, backups. `js/platform.js`: the bridge to the Android app, and the update check.
-  - `tests/`: the engine's tests, each checked against hours worked out by hand.
-- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups and opens update downloads.
-- `tools/`: `test.sh` runs the tests in headless Edge; `build-apk.sh` builds the APK with the Android SDK's own tools (no Gradle).
+  - `js/store.js`: saving, backups and migrating old data. `js/platform.js`: the bridge to the Android app, sharing, and the update check.
+  - `js/ui/`: the interface, one file per screen. `core.js` holds the shared parts (state, helpers, sheets, undo, event handling) and the registries each screen adds to: `VIEWS`, `SHEETS`, and the handlers for `data-act` (clicks), `data-ch` (changes) and `data-form` (submits). `main.js` starts the app and is loaded last.
+  - `tests/`: `index.html` runs the engine tests, each checked against hours worked out by hand; `ui.html` drives the real interface (taps, typing, forms) through the main journeys.
+- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups, shares text and opens update downloads.
+- `tools/`: `test.sh` runs both test pages in a headless browser (Edge on Windows, Chrome on Linux) and fails if any test does; `build-apk.sh` builds the APK with the Android SDK's own tools (no Gradle), on Windows or Linux.
 
 ## Building
 
 In Git Bash, with Android Studio installed (for its SDK and Java):
 
 ```sh
-sh tools/test.sh        # engine tests
+sh tools/test.sh        # engine and interface tests
 sh tools/build-apk.sh   # android/build/shift-hours-<version>.apk
 ```
 
-The version lives in `web/js/platform.js` (`SA.VERSION`); change the `?v=` tags in `web/index.html` with it. Raise it for each release: the version code is worked out from it, and Android only installs an update with a higher one, signed with the same key.
+## Releasing
+
+1. Raise `SA.VERSION` in `web/js/platform.js` and the `?v=` tags in `web/index.html` (they make browsers fetch every file afresh). Android only installs an update with a higher version, signed with the same key.
+2. Commit and push. GitHub Actions runs the tests on every push (`.github/workflows/test.yml`).
+3. Tag with the release notes as the message, and push the tag:
+   ```sh
+   git tag -a v1.2.3 -F notes.md
+   git push origin v1.2.3
+   ```
+   `.github/workflows/release.yml` then runs the tests, checks the tag matches the version, builds and signs the APK, and publishes the release with the APK attached.
+
+The workflow needs two repository secrets (Settings, then Secrets and variables, then Actions): `KEYSTORE_BASE64`, the release keystore encoded as base64, and `KEYSTORE_PASSWORD`, its password. Anyone who can push a tag to this repository can publish a signed update, so keep the account secure (two-factor sign-in).
 
 ## Updates
 

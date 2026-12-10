@@ -3,6 +3,7 @@
  * In the Android app the page talks to the app through window.ShiftBridge:
  *   fetchText(url, id)          fetch a URL natively (no CORS), answer via SA.platform._done(id, ok, text)
  *   saveFile(name, mime, text)  open the system "save as" dialogue
+ *   shareText(subject, text)    open the system share sheet
  *   openUrl(url)                open a link in the browser (used to download updates)
  *   appVersion()                the installed app's version name
  * In a browser the same calls fall back to fetch, a download link and window.open.
@@ -10,7 +11,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.2.0';
+  SA.VERSION = '0.3.0';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -51,6 +52,16 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
+  /* Share text: the Android share sheet in the app, the browser's own share
+   * where it has one, otherwise the clipboard. Resolves to 'shared' or 'copied'. */
+  function shareText(title, text) {
+    const b = bridge();
+    if (b && b.shareText) { b.shareText(title, text); return Promise.resolve('shared'); }
+    if (navigator.share) return navigator.share({ title, text }).then(() => 'shared');
+    if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => 'copied');
+    return Promise.reject(new Error('Sharing is not available here.'));
+  }
+
   function openUrl(url) {
     const b = bridge();
     if (b && b.openUrl) { b.openUrl(url); return; }
@@ -89,5 +100,5 @@
     });
   }
 
-  SA.platform = { isApp, fetchText, _done, saveFile, openUrl, appVersion, cmpVersions, checkForUpdate };
+  SA.platform = { isApp, fetchText, _done, saveFile, shareText, openUrl, appVersion, cmpVersions, checkForUpdate };
 })(window.SA = window.SA || {});

@@ -49,6 +49,7 @@
       rota: { start: null, weeks: 6, cells: new Array(42).fill(null) },
       days: {},
       toil: [],
+      payslips: {},
     };
   }
 
@@ -74,6 +75,7 @@
     out.rota.cells = cells;
     out.days = s.days || {};
     out.toil = s.toil || [];
+    out.payslips = s.payslips || {}; // 'YYYY-MM' -> hours (and sleep-in count) as printed on that month's payslip
     out.schema = SCHEMA;
     return out;
   }

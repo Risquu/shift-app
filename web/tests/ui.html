@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Shift Hours interface tests</title>
+<link rel="stylesheet" href="../app.css">
+<style>#out { font: 14px/1.5 ui-monospace, Consolas, monospace; margin: 1rem; } #app { display: none; }</style>
+</head>
+<body>
+<pre id="out">Running…</pre>
+<div id="app"></div>
+<div id="sheet-root"></div>
+<div id="toast"></div>
+<div id="undo"></div>
+<input type="file" id="ics-file" hidden data-ch="ics-file">
+<input type="file" id="backup-file" hidden data-ch="backup-file">
+<script src="ui-setup.js"></script>
+<script src="../js/dates.js"></script>
+<script src="../js/holidays.js"></script>
+<script src="../js/engine.js"></script>
+<script src="../js/ical.js"></script>
+<script src="../js/store.js"></script>
+<script src="../js/platform.js"></script>
+<script src="../js/deductions.js"></script>
+<script src="../js/ui/core.js"></script>
+<script src="../js/ui/calendar.js"></script>
+<script src="../js/ui/summary.js"></script>
+<script src="../js/ui/toil.js"></script>
+<script src="../js/ui/rota.js"></script>
+<script src="../js/ui/settings.js"></script>
+<script src="../js/ui/import.js"></script>
+<script src="../js/ui/main.js"></script>
+<script src="ui-tests.js"></script>
+</body>
+</html>
