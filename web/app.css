@@ -68,7 +68,7 @@ button { font: inherit; color: inherit; }
 /* Cards */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 12px 0; }
 .banner { background: var(--accent); color: var(--accent-text); border-radius: var(--radius); padding: 12px 14px; margin: 8px 0; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.banner .btn { margin-left: auto; }
+.banner .btn { margin-left: auto; background: var(--accent-text); color: var(--accent); border-color: transparent; font-weight: 650; }
 
 /* Calendar */
 .cal .wk, .cal .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
