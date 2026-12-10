@@ -68,7 +68,7 @@ Open **Summary** for the month. It lists the hours for each enhancement, ready t
 
 To see your next take-home pay, fill in **Settings**:
 - **Pay:** your hourly rate, the salary for your hours, or the full-time salary.
-- **Deductions:** your tax code, pension (LGPS or other), any student loan, and anything else such as union subscriptions.
+- **Deductions:** your tax code, pension (LGPS or other), any student loan, and anything else taken from your pay, such as a salary sacrifice scheme.
 
 It's an estimate, so check it against your payslip.
 

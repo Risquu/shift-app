@@ -52,8 +52,8 @@
       '<h3>Your own deductions</h3>' +
       ((s.deductions || []).map((x, i) => '<div class="tpl"><div class="grow"><b>' + esc(x.name || 'Deduction') + '</b><span class="muted">' + money(x.amount) +
         ' a month' + (x.sacrifice ? ', before tax and NI' : '') + '</span></div><button class="btn small ghost" data-act="ded-del" data-i="' + i + '">Remove</button></div>').join('') ||
-        '<p class="small muted">For example union subscriptions, or a salary sacrifice scheme.</p>') +
-      '<form data-form="ded-add"><div class="two"><label class="field"><span>Name</span><input name="name" required placeholder="For example: union"></label>' +
+        '<p class="small muted">For example a salary sacrifice scheme, such as cycle to work.</p>') +
+      '<form data-form="ded-add"><div class="two"><label class="field"><span>Name</span><input name="name" required placeholder="For example: cycle to work"></label>' +
       '<label class="field"><span>£ a month</span><input type="number" name="amount" required min="0.01" step="0.01" inputmode="decimal"></label></div>' +
       '<label class="check"><input type="checkbox" name="sacrifice"><span>Salary sacrifice<small>Comes off before tax and National Insurance.</small></span></label>' +
       '<div class="actions"><button class="btn" type="submit">Add</button></div></form>' +
