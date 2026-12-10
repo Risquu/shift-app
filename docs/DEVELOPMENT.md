@@ -12,11 +12,18 @@ These are the defaults; the rates, night hours, contract and pay day are setting
 - TOIL: extra time can be banked instead of paid. A rostered shift taken as TOIL is paid as if worked, enhancements included.
 - Sleep-ins are counted separately and are not part of the hourly totals.
 
+## Deductions
+
+`web/js/deductions.js` turns gross pay into take-home: income tax (rest of UK, and Scottish codes), Class 1 National Insurance, student and postgraduate loans, LGPS or another pension, and the user's own deductions. It works month by month, as an M1 tax code would, so a cumulative payslip can differ slightly.
+
+The figures live in a table per tax year, with their sources in the file's header. **Add the next year's entry before each April**, from GOV.UK's "Rates and thresholds for employers" and the LGPS bands at lgpsmember.org. Until then the app uses the latest year it has and says so on the forecast.
+
 ## Layout
 
 - `web/`: the app itself, plain HTML, CSS and JavaScript with no build step.
   - `js/engine.js`: shifts, the rota, cutting shifts at every rate boundary, monthly and rota-period totals, the pay forecast.
   - `js/holidays.js`: bank holidays for England and Wales.
+  - `js/deductions.js`: tax, NI, pension, student loans and other deductions.
   - `js/ical.js`: reading a calendar feed and comparing it with the calendar.
   - `js/ui.js`: the interface. `js/store.js`: saving, backups. `js/platform.js`: the bridge to the Android app, and the update check.
   - `tests/`: the engine's tests, each checked against hours worked out by hand.

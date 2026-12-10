@@ -6,8 +6,9 @@
   const D = SA.dates, E = SA.engine, H = SA.holidays, I = SA.ical, P = SA.platform, S = SA.store;
 
   let state = S.load();
-  const TODAY = D.today();
-  const NOW = D.ymd(TODAY);
+  // Updated when the app comes back to the front on a new day (Android keeps it open for days).
+  let TODAY = D.today();
+  let NOW = D.ymd(TODAY);
   const ui = { view: 'calendar', y: NOW.y, m: NOW.m, sheet: null, draft: null, imp: null, update: null, confirm: null };
 
   const $app = document.getElementById('app');
@@ -186,10 +187,12 @@
     const pm = E.nextPayMonth(state, TODAY);
     const f = E.payForecast(state, pm.y, pm.m);
     if (!f) return '';
+    const net = f.deductions ? f.deductions.net : f.total;
     return '<section class="card"><h2>Next pay<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
-      '<p><span class="big">' + money(f.total) + '</span> before tax</p>' +
-      '<p class="small muted">' + (f.salary != null ? 'Salary for ' + D.monthName(D.addMonths(pm.y, pm.m, 1).m) + ' plus ' : '') +
-      D.monthName(pm.m) + "'s enhancements and extra hours. An estimate: tax, National Insurance and pension come off.</p></section>";
+      '<p><span class="big">' + money(net) + '</span> take-home</p>' +
+      '<p class="small muted">' + money(f.total) + ' before deductions: salary for ' + D.monthName(D.addMonths(pm.y, pm.m, 1).m) + ' plus ' +
+      D.monthName(pm.m) + '\'s enhancements and extra hours. An estimate. ' +
+      '<button class="link" data-act="pay-detail" data-y="' + pm.y + '" data-m="' + pm.m + '">Details</button></p></section>';
   }
 
   /* ---- Day sheet ------------------------------------------------------ */
@@ -330,17 +333,8 @@
       '</tbody></table>';
 
     const f = E.payForecast(state, ui.y, ui.m, sum);
-    const pay = f ? '<section class="card"><h2>Pay forecast<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
-      '<table class="totals"><tbody>' + f.lines.map(l => '<tr><th scope="row">' + l.label +
-        (l.hours != null ? '<small>' + shortH(l.hours * 60) + ' h × ' + money(f.rate) + ' × ' + l.mult + '</small>' : '') +
-        (l.count != null ? '<small>' + l.count + ' × ' + money(s.sleepInPay) + '</small>' : '') +
-        '</th><td>' + money(l.amount) + '</td></tr>').join('') +
-      '<tr><th scope="row"><b>Total before tax</b></th><td><b>' + money(f.total) + '</b></td></tr></tbody></table>' +
-      (f.sleepInsMissing ? '<p class="small warn">Sleep-ins are not included: add the sleep-in payment in Settings.</p>' : '') +
-      '<p class="small muted">Hourly rate ' + money(f.rate) + (Number(s.hourlyRate) > 0 ? ' (entered in Settings)' : ' (annual pay ÷ 52.14 weeks ÷ ' + s.contractHours + ' hours)') +
-      '. Tax, National Insurance and pension are not taken off.</p></section>'
-      : '<section class="card"><h2>Pay forecast</h2><p class="muted">Add your annual pay in Settings to see what the pay day should bring.</p>' +
-        '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
+    const pay = f ? payCard(f) : '<section class="card"><h2>Pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
+      '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
 
     const other = row => {
       const o = row.shift.start < sum.first * D.DAY ? D.addMonths(ui.y, ui.m, -1) : D.addMonths(ui.y, ui.m, 1);
@@ -371,11 +365,38 @@
 
     return monthNav() + '<main>' +
       '<section class="card"><h2>Hours to check against the payslip<small>paid ' + D.fmtDate(sum.payday, true) + '</small></h2>' + table +
-      '<p class="small muted">Enhancements and extra hours worth ' + sum.value.toFixed(2) + ' hours at base rate.</p></section>' +
+      (f ? '' : '<p class="small muted">Enhancements and extra hours worth ' + sum.value.toFixed(2) + ' hours at base rate.</p>') + '</section>' +
       pay +
       '<section class="card"><h2>TOIL</h2><p>Earned ' + hrs(t.toilEarned) + ' h, taken ' + hrs(t.toilTaken) +
       ' h. Balance at the end of ' + D.monthName(ui.m) + ': <b>' + hrs(sum.toilBalance) + ' h</b>.</p></section>' +
       crossing + periods + shiftTable + '</main>';
+  }
+
+  const BASIS_TEXT = {
+    hourly: 'hourly rate',
+    prorata: 'salary for your hours',
+    fulltime: 'full-time salary',
+  };
+
+  /* Gross pay, then deductions, then take-home. */
+  function payCard(f) {
+    const s = state.settings;
+    const row = (label, note, amount, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th scope="row">' + label +
+      (note ? '<small>' + note + '</small>' : '') + '</th><td>' + (amount < 0 ? '−' + money(-amount) : money(amount)) + '</td></tr>';
+    const gross = f.lines.map(l => row(l.label,
+      l.hours != null ? shortH(l.hours * 60) + ' h × ' + money(f.rate) + ' × ' + l.mult : (l.count != null ? l.count + ' × ' + money(s.sleepInPay) : ''),
+      l.amount)).join('');
+    const d = f.deductions;
+    const ded = d ? d.lines.map(l => row(l.label, l.note || '', l.amount)).join('') : '';
+    const notes = [];
+    if (f.sleepInsMissing) notes.push('<span class="warn">Sleep-ins are not included: add the sleep-in payment in Settings.</span>');
+    if (d && d.stale) notes.push('<span class="warn">Tax and NI use ' + esc(d.year) + ' rates; an app update will bring the new tax year\'s.</span>');
+    notes.push('Hourly rate ' + money(f.rate) + ', from your ' + BASIS_TEXT[s.payBasis || 'prorata'] + '. ' +
+      'Deductions are worked out month by month, so the payslip (which uses the tax year to date) can differ slightly.');
+    return '<section class="card"><h2>Pay forecast<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
+      '<table class="totals pay"><tbody>' + gross + row('<b>Gross pay</b>', '', f.total, 'sum') + ded +
+      (d ? row('<b>Take-home</b>', '', d.net, 'sum') : '') + '</tbody></table>' +
+      '<p class="small muted">' + notes.join(' ') + '</p></section>';
   }
 
   /* ---- TOIL ----------------------------------------------------------- */
@@ -536,9 +557,23 @@
       (v == null ? '' : v) + '" ' + (attrs || '') + ' inputmode="decimal">' + (hint ? '<small>' + hint + '</small>' : '') + '</label>';
   }
 
+  function settingValue(k) { return k.split('.').reduce((o, p) => (o == null ? o : o[p]), state.settings); }
+
+  function select(k, label, options) {
+    const v = settingValue(k);
+    return '<label class="field"><span>' + label + '</span><select data-ch="set" data-k="' + k + '">' +
+      options.map(([val, text]) => '<option value="' + val + '"' + (String(v == null ? '' : v) === val ? ' selected' : '') + '>' + esc(text) + '</option>').join('') +
+      '</select></label>';
+  }
+
+  function check(k, label, hint) {
+    return '<label class="check"><input type="checkbox" data-ch="set" data-k="' + k + '"' + (settingValue(k) ? ' checked' : '') + '><span>' + label +
+      (hint ? '<small>' + hint + '</small>' : '') + '</span></label>';
+  }
+
   function viewSettings() {
     const s = state.settings;
-    const derived = E.hourlyRate(Object.assign({}, state, { settings: Object.assign({}, s, { hourlyRate: null }) }));
+    const figures = E.payFigures(state);
     const upcoming = [];
     for (const y of [NOW.y, NOW.y + 1]) for (const h of H.paidDays(y, s)) if (h.day >= TODAY && h.day < TODAY + 400) upcoming.push(h);
     const bhList = upcoming.map(h => '<div class="tpl"><div class="grow"><b>' + D.fmtDate(h.day, true) + '</b><span class="muted">' + esc(h.name) +
@@ -557,12 +592,35 @@
       (pay ? '<p class="small muted">Extra hours up to the overtime line count as additional hours; both are averaged over the rota cycle.</p>' : '') + '</section>' +
 
       (!pay ? '' : '<section><h2>Pay</h2><div class="two">' +
-      num('annualPay', 'Annual pay, pro rata (£)', 'min="0" step="0.01" placeholder="Optional"') +
-      num('hourlyRate', 'Hourly rate (£)', 'min="0" step="0.0001" placeholder="' + (derived ? derived.toFixed(4) : 'Optional') + '"',
-        derived ? 'Leave blank to use ' + money(derived) + ' (annual pay ÷ 52.14 weeks ÷ ' + s.contractHours + ' h), or enter the rate on your payslip.' : 'Worked out from annual pay if left blank.') + '</div>' +
+      select('payBasis', 'I know my', [['hourly', 'Hourly rate'], ['prorata', 'Salary for my hours (pro rata)'], ['fulltime', 'Full-time salary']]) +
+      num('payAmount', 'Amount (£)', 'min="0" step="0.01" placeholder="' + ({ hourly: 'For example 13.70', fulltime: 'For example 26450' }[s.payBasis] || 'For example 25000') + '"') + '</div>' +
+      (figures ? '<p class="small">= <b>' + money(figures.hourly) + '</b> an hour, <b>' + money(figures.annual) + '</b> a year for ' + s.contractHours + ' h a week, <b>' +
+        money(figures.monthly) + '</b> a month.' + (s.payBasis === 'fulltime' ? ' Full time is ' + s.fullTimeHours + ' h (see Contract).' : '') + '</p>' : '') +
       '<div class="two">' + num('sleepInPay', 'Sleep-in payment, each (£)', 'min="0" step="0.01" placeholder="Optional"') +
       num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday.') + '</div>' +
       '<p class="small muted">Used only for the pay forecast. Stays on this device.</p></section>' +
+
+      '<section><h2>Deductions</h2>' +
+      '<div class="two"><label class="field"><span>Tax code</span><input type="text" autocapitalize="characters" spellcheck="false" data-ch="set" data-k="taxCode" value="' +
+      esc(s.taxCode || '1257L') + '"><small>From your payslip. 1257L is the usual one.</small></label>' +
+      select('studentLoan', 'Student loan', [['', 'None'], ['plan1', 'Plan 1'], ['plan2', 'Plan 2'], ['plan4', 'Plan 4 (Scotland)'], ['plan5', 'Plan 5']]) + '</div>' +
+      '<label class="check"><input type="checkbox" data-ch="set" data-k="postgradLoan"' + (s.postgradLoan ? ' checked' : '') + '><span>Postgraduate loan</span></label>' +
+      '<div class="two">' + select('pension.type', 'Pension', [['none', 'None'], ['lgps', 'LGPS (council pension)'], ['other', 'Other workplace pension']]) +
+      (s.pension.type === 'none' ? '' : num('pension.rate', s.pension.type === 'lgps' ? 'Your rate (%)' : 'Your contribution (%)', 'min="0" max="100" step="0.1" placeholder="' + (s.pension.type === 'lgps' ? 'Worked out' : 'For example 5') + '"',
+        s.pension.type === 'lgps' ? 'Leave blank to work out your band from your pay, or enter the rate on your payslip.' : '')) + '</div>' +
+      (s.pension.type === 'lgps' ? check('pension.fiftyFifty', '50/50 section', 'Half the contribution for half the pension.') : '') +
+      (s.pension.type === 'other' ? check('pension.qualifying', 'Only on pay above £520 a month', 'Qualifying earnings, as many auto-enrolment pensions use.') +
+        check('pension.reliefAtSource', 'Taken after tax (relief at source)', 'The pension firm adds the tax relief, so 80% of your contribution comes off your pay. Leave unticked if it comes off before tax.') : '') +
+      '<h3>Your own deductions</h3>' +
+      ((s.deductions || []).map((x, i) => '<div class="tpl"><div class="grow"><b>' + esc(x.name || 'Deduction') + '</b><span class="muted">' + money(x.amount) +
+        ' a month' + (x.sacrifice ? ', before tax and NI' : '') + '</span></div><button class="btn small ghost" data-act="ded-del" data-i="' + i + '">Remove</button></div>').join('') ||
+        '<p class="small muted">For example union subscriptions, or a salary sacrifice scheme.</p>') +
+      '<form data-form="ded-add"><div class="two"><label class="field"><span>Name</span><input name="name" required placeholder="For example: union"></label>' +
+      '<label class="field"><span>£ a month</span><input type="number" name="amount" required min="0.01" step="0.01" inputmode="decimal"></label></div>' +
+      '<label class="check"><input type="checkbox" name="sacrifice"><span>Salary sacrifice<small>Comes off before tax and National Insurance.</small></span></label>' +
+      '<div class="actions"><button class="btn" type="submit">Add</button></div></form>' +
+      '<p class="small muted">Tax, National Insurance and student loans use ' + esc(SA.deductions.YEARS[SA.deductions.YEARS.length - 1].name) +
+      ' rates for England, Wales and Northern Ireland (Scottish codes starting S use Scottish rates).</p></section>' +
 
       '<section><h2>Rates</h2><div class="rates">' +
       num('rates.night', 'Night (+)', 'min="0" step="0.01"') + num('rates.weekend', 'Weekend (+)', 'min="0" step="0.01"') +
@@ -587,7 +645,10 @@
       '<div class="actions"><button class="btn" data-act="sync">Compare the feed with my calendar</button>' +
       '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div><p class="small muted">' + sync + '</p></section>' +
 
-      '<section><h2>Backup</h2><p class="small muted">Everything is stored on this device only. Save a backup before changing phones or reinstalling.</p>' +
+      '<section><h2>Backup</h2><p class="small muted">Everything is stored on this device only. Save a backup before changing phones or reinstalling. ' +
+      'The file includes your calendar link, so keep it private.</p>' +
+      '<p class="small">' + (s.lastBackup ? 'Last backup saved ' + new Date(s.lastBackup).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.'
+        : '<span class="warn">No backup saved yet.</span>') + '</p>' +
       '<div class="actions"><button class="btn" data-act="backup-save">Save a backup file</button>' +
       '<button class="btn ghost" data-act="backup-open">Restore from a backup</button></div></section>' +
 
@@ -618,7 +679,7 @@
       '<label class="field"><span>Web calendar link</span><input type="text" inputmode="url" autocomplete="off" spellcheck="false" ' +
       'data-ch="set" data-k="feedUrl" value="' + esc(url) + '" placeholder="webcal://app.quinyx.com/webcal/?id=…"></label>' +
       '<p class="small muted">' + QUINYX_HELP + ' The link stays on this phone. Anyone with it can see your rota, so keep it private.</p>' +
-      '<div class="actions"><button class="btn primary" data-act="sync"' + (url ? '' : ' disabled') + '>Fetch my shifts</button>' +
+      '<div class="actions"><button class="btn primary" data-act="sync">Fetch my shifts</button>' +
       '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div></div>';
   }
 
@@ -711,7 +772,18 @@
     if (!top) el.focus({ preventScroll: true });
   }
 
-  function closeSheet() { ui.sheet = null; ui.confirm = null; renderSheet(); }
+  /* Typing is saved when a field loses focus. Closing by Escape or the Android
+   * back button removes the field without that, so let it go first. */
+  function commitTyping() {
+    const a = document.activeElement;
+    if (!a || a === document.body) return;
+    if (a.matches && a.matches('input[data-ch], textarea[data-ch]') && a.type !== 'file') {
+      a.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (typeof a.blur === 'function') a.blur();
+  }
+
+  function closeSheet() { commitTyping(); ui.sheet = null; ui.confirm = null; renderSheet(); }
   function openSheet(s) { ui.sheet = s; renderSheet(); }
 
   /* ---- Events ----------------------------------------------------------- */
@@ -768,8 +840,15 @@
       commit();
     },
     'bh-restore': el => { const s = state.settings; s.removedBankHolidays = (s.removedBankHolidays || []).filter(x => x !== el.dataset.iso); commit(); },
-    'sync': () => syncFeed(),
+    'sync': () => {
+      // Use the link as typed, even if the field hasn't been left yet.
+      const input = document.querySelector('input[data-k="feedUrl"]');
+      if (input && input.value.trim() !== (state.settings.feedUrl || '')) { state.settings.feedUrl = input.value.trim(); save(); }
+      syncFeed();
+    },
     'import-open': () => openSheet({ type: 'importstart' }),
+    'ded-del': el => { state.settings.deductions.splice(idx(el), 1); commit(); },
+    'pay-detail': el => { ui.y = Number(el.dataset.y); ui.m = Number(el.dataset.m); ui.view = 'summary'; render(); window.scrollTo(0, 0); },
     'import-all-rota': () => {
       for (const df of ui.imp.res.diffs) if (df.type === 'added') ui.imp.choices[D.isoDate(df.day)] = 'add-rota';
       renderSheet();
@@ -788,7 +867,12 @@
       commit();
       toast(n ? 'Applied ' + n + (n > 1 ? ' changes' : ' change') : 'Choose what to do for each day first.');
     },
-    'backup-save': () => P.saveFile('shift-hours-backup-' + D.isoDate(TODAY) + '.json', 'application/json', S.exportText(state)),
+    'backup-save': () => {
+      state.settings.lastBackup = new Date().toISOString();
+      save();
+      P.saveFile('shift-hours-backup-' + D.isoDate(TODAY) + '.json', 'application/json', S.exportText(state));
+      render();
+    },
     'backup-open': () => document.getElementById('backup-file').click(),
     'check-update': () => {
       const el = document.getElementById('update-status');
@@ -816,10 +900,14 @@
       if (el.type === 'checkbox') v = el.checked;
       else if (el.type === 'number') {
         if (el.value === '') {
-          if (!['annualPay', 'hourlyRate', 'sleepInPay'].includes(el.dataset.k)) { render(); return; } // required: put it back
+          if (!['payAmount', 'sleepInPay', 'pension.rate'].includes(el.dataset.k)) { render(); return; } // required: put it back
           v = null;
         } else { v = Number(el.value); if (!isFinite(v) || v < 0) { render(); return; } }
-      } else v = el.value;
+      } else v = el.value.trim();
+      if (el.dataset.k === 'taxCode') {
+        v = v.toUpperCase();
+        if (!SA.deductions.parseCode(v)) { toast('Tax code not recognised: check your payslip, for example 1257L.'); render(); return; }
+      }
       let o = state.settings;
       for (let j = 0; j < path.length - 1; j++) o = o[path[j]];
       o[path[path.length - 1]] = v;
@@ -930,6 +1018,13 @@
       commit();
       toast('Added');
     },
+    'ded-add': (f, form) => {
+      const amount = Math.round(Number(f.get('amount')) * 100) / 100;
+      if (!(amount > 0)) { toast('Enter the amount.'); return; }
+      state.settings.deductions = (state.settings.deductions || []).concat([{ name: (f.get('name') || '').trim(), amount, sacrifice: !!f.get('sacrifice') }]);
+      form.reset();
+      commit();
+    },
     'bh-add': f => {
       const s = state.settings, iso = f.get('date');
       if (!iso) return;
@@ -957,13 +1052,29 @@
     FORMS[form.dataset.form](new FormData(form), form);
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sheet) closeSheet(); });
+  // Day notes save as they are typed.
+  document.addEventListener('input', e => {
+    const el = e.target.closest && e.target.closest('textarea[data-ch="day-note"]');
+    if (el) CHANGE['day-note'](el);
+  });
 
   /* The Android back button: close a sheet, then go back to the calendar. */
   function back() {
+    commitTyping();
     if (ui.sheet) { closeSheet(); return true; }
     if (ui.view !== 'calendar') { ui.view = 'calendar'; render(); return true; }
     return false;
   }
+
+  // Back in front on a new day: move "today" (and the calendar, if it was on this month).
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || D.today() === TODAY) return;
+    const onThisMonth = ui.y === NOW.y && ui.m === NOW.m;
+    TODAY = D.today();
+    NOW = D.ymd(TODAY);
+    if (onThisMonth) { ui.y = NOW.y; ui.m = NOW.m; }
+    render();
+  });
 
   render();
 

@@ -366,23 +366,108 @@
 
   /* ---- Pay forecast ------------------------------------------------------ */
 
-  test('hourly rate from pro-rata annual pay: 25,000 / 52.14 weeks / 35 h', () => {
+  test('pay from pro-rata salary: 25,000 / 52.14 weeks / 35 h', () => {
     const s = blank();
-    s.settings.annualPay = 25000;
-    near(E.hourlyRate(s), 25000 / 1825, 'rate'); // 365/7 x 35 = 1825 hours a year
-    s.settings.hourlyRate = 14.5;
-    eq(E.hourlyRate(s), 14.5, 'entered rate wins');
+    s.settings.payBasis = 'prorata'; s.settings.payAmount = 25000;
+    const f = E.payFigures(s);
+    near(f.hourly, 25000 / 1825, 'hourly'); // 365/7 x 35 = 1825 hours a year
+    eq(f.monthly, 2083.33, 'monthly');
+  });
+
+  test('pay from an hourly rate includes the salary (fixes 0.1.x)', () => {
+    const s = blank();
+    s.settings.payBasis = 'hourly'; s.settings.payAmount = 13.70;
+    eq(E.payFigures(s).monthly, 2083.54, '13.70 x 1825 h / 12');
+    const f = E.payForecast(s, 2026, 8);
+    eq(f.lines[0].key, 'salary');
+  });
+
+  test('pay from a full-time salary is scaled to contracted hours', () => {
+    const s = blank();
+    s.settings.payBasis = 'fulltime'; s.settings.payAmount = 26450; // 37 h full time, 35 h contract
+    const f = E.payFigures(s);
+    eq(f.monthly, 2085.02, '26,450 x 35/37 / 12');
+    near(f.hourly, 26450 / (365 / 7 * 37), 'hourly from full-time hours');
+  });
+
+  test('old pay settings move to the new ones', () => {
+    const s = SA.store.migrate({ settings: { annualPay: 24000 }, rota: { weeks: 6 } });
+    eq([s.settings.payBasis, s.settings.payAmount, 'annualPay' in s.settings], ['prorata', 24000, false]);
+    const h = SA.store.migrate({ settings: { hourlyRate: 13.5 }, rota: { weeks: 6 } });
+    eq([h.settings.payBasis, h.settings.payAmount], ['hourly', 13.5]);
   });
 
   test('pay forecast: September salary plus August enhancements', () => {
     const s = blank();
-    s.settings.annualPay = 25000;
+    s.settings.payBasis = 'prorata'; s.settings.payAmount = 25000;
     setDay(s, '2026-08-30', [shift('2026-08-30T21:45', '2026-08-31T07:45')]);
     const f = E.payForecast(s, 2026, 8);
     eq(f.lines.map(l => [l.key, l.amount]),
       [['salary', 2083.33], ['night', 37.29], ['weekend', 15.41], ['bh', 106.16]]);
     eq(f.total, 2242.19, 'total before tax');
     eq(D.isoDate(f.payday), '2026-09-25', 'a Friday');
+  });
+
+  /* ---- Deductions (2026/27, worked by hand) ------------------------------ */
+
+  const X = SA.deductions;
+  const sept = D.parseDate('2026-09-25');
+  const ded = (settings, gross) => X.compute(Object.assign({ taxCode: '1257L', pension: { type: 'none' }, deductions: [] }, settings), gross, sept);
+  const amounts = r => r.lines.map(l => [l.key, l.amount]);
+
+  test('take-home on 1257L: tax 20% above 1,048.25, NI 8% above 1,048', () => {
+    const r = ded({}, 2242.19);
+    eq(amounts(r), [['tax', -238.60], ['ni', -95.54]]); // floor(1193.94) x 20%; 1194.19 x 8%
+    eq(r.net, 1908.05);
+  });
+
+  test('LGPS: band worked out from pay (26,906 a year: 5.8%), taken before tax', () => {
+    const r = ded({ pension: { type: 'lgps' } }, 2242.19);
+    eq(amounts(r), [['pension', -130.05], ['tax', -212.60], ['ni', -95.54]]);
+    eq(r.net, 1804.00);
+    eq([X.lgpsBand(18400, X.YEARS[0]), X.lgpsBand(29000, X.YEARS[0]), X.lgpsBand(29000.01, X.YEARS[0])], [0.055, 0.058, 0.065]);
+    eq(ded({ pension: { type: 'lgps', rate: 6.5, fiftyFifty: true } }, 2000).lines[0].amount, -65.00, 'set rate, halved');
+  });
+
+  test('student loans: Plan 2 9% over 2,448.75 and postgraduate 6% over 1,750, whole pounds', () => {
+    const r = ded({ studentLoan: 'plan2', postgradLoan: true }, 3000);
+    eq(amounts(r), [['tax', -390.20], ['ni', -156.16], ['loan', -49], ['pgl', -75]]);
+    eq(r.net, 2329.64);
+  });
+
+  test('higher rate and the NI upper limit', () => {
+    eq(amounts(ded({}, 6000)), [['tax', -1352.00], ['ni', -287.50]]); // 3,142 at 20% + 1,809 at 40%; 3,141 at 8% + 1,811 at 2%
+  });
+
+  test('tax codes: BR, NT, 0T, K, Scottish and Welsh', () => {
+    const y = X.YEARS[0];
+    eq([X.incomeTax(2000, 'BR', y), X.incomeTax(2000, 'NT', y), X.incomeTax(2000, '0T', y), X.incomeTax(2000, 'K100', y)],
+      [400, 0, 400, 416.80]);
+    eq(X.incomeTax(2500, 'S1257L', y), 287.27, 'Scottish: 331 at 19%, 1,082 at 20%, 38 at 21%');
+    eq(X.incomeTax(2000, 'SBR', y), 400, 'Scottish basic rate');
+    eq(X.incomeTax(2500, 'C1257L', y), X.incomeTax(2500, '1257L', y), 'Welsh rates match');
+    eq(X.incomeTax(2500, '1257L M1', y), X.incomeTax(2500, '1257L', y), 'M1 ignored');
+  });
+
+  test('other pension: 5% of qualifying earnings, relief at source', () => {
+    const r = ded({ pension: { type: 'other', rate: 5, qualifying: true, reliefAtSource: true } }, 2242.19);
+    eq(amounts(r), [['pension', -68.89], ['tax', -238.60], ['ni', -95.54]]); // (2,242.19 - 520) x 5% x 80%
+    eq(r.net, 1839.16);
+  });
+
+  test('own deductions: salary sacrifice before tax and NI, union after', () => {
+    const r = ded({ deductions: [{ name: 'Cycle scheme', amount: 50, sacrifice: true }, { name: 'Union', amount: 15 }] }, 2242.19);
+    eq(amounts(r), [['custom', -50], ['tax', -228.60], ['ni', -91.54], ['custom', -15]]);
+    eq(r.net, 1857.05);
+  });
+
+  test('forecast carries take-home; rates past April 2027 are flagged as out of date', () => {
+    const s = blank();
+    s.settings.payBasis = 'prorata'; s.settings.payAmount = 25000;
+    setDay(s, '2026-08-30', [shift('2026-08-30T21:45', '2026-08-31T07:45')]);
+    eq(E.payForecast(s, 2026, 8).deductions.net, 1908.05);
+    eq(X.yearFor(D.parseDate('2027-04-26')).stale, true);
+    eq(X.yearFor(D.parseDate('2027-03-26')).stale, false);
   });
 
   test('pay days in 2026 match the real ones (26th, or the working day before)', () => {

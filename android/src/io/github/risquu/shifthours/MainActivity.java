@@ -13,6 +13,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -97,6 +98,18 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 pushInsets();
             }
+
+            /** The page's process was killed (low memory): start again rather than crash. Data is in storage. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view == web) {
+                    root.removeView(web);
+                    web.destroy();
+                    web = null;
+                    recreate();
+                }
+                return true;
+            }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
@@ -131,7 +144,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        web.saveState(out);
+        if (web != null) web.saveState(out);
     }
 
     /** Android 12 and older. */
@@ -143,6 +156,7 @@ public class MainActivity extends Activity {
 
     /** Let the page close a sheet or go back to the calendar first. */
     private void handleBack() {
+        if (web == null) { finish(); return; }
         web.evaluateJavascript("(window.SA && SA.ui && SA.ui.back()) ? 1 : 0", value -> {
             if (!"1".equals(value)) finish();
         });
@@ -300,7 +314,7 @@ public class MainActivity extends Activity {
                     if (c != null) c.disconnect();
                 }
                 final String js = "SA.platform._done(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(text) + ")";
-                runOnUiThread(() -> web.evaluateJavascript(js, null));
+                runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
             }).start();
         }
 

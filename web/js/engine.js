@@ -347,12 +347,24 @@
 
   /* ---- Pay ------------------------------------------------------------------ */
 
-  /* Hourly rate: as entered, or annual pay (pro rata) / 52.14 weeks / contracted hours. */
-  function hourlyRate(state) {
+  /* Pay from whichever figure the user knows: an hourly rate, the salary for
+   * their hours (pro rata), or the full-time salary. A year is 52.14 weeks
+   * (365 / 7), as council pay scales use. */
+  function payFigures(state) {
     const s = state.settings;
-    if (Number(s.hourlyRate) > 0) return Number(s.hourlyRate);
-    if (!(Number(s.annualPay) > 0) || !(Number(s.contractHours) > 0)) return null;
-    return Number(s.annualPay) / (365 / 7) / Number(s.contractHours);
+    const amount = Number(s.payAmount), contract = Number(s.contractHours), full = Number(s.fullTimeHours) || 37;
+    if (!(amount > 0) || !(contract > 0)) return null;
+    const weeks = 365 / 7;
+    let hourly, annual;
+    if (s.payBasis === 'hourly') { hourly = amount; annual = amount * weeks * contract; }
+    else if (s.payBasis === 'fulltime') { hourly = amount / weeks / full; annual = amount * contract / full; }
+    else { annual = amount; hourly = amount / weeks / contract; }
+    return { hourly, annual, monthly: Math.round(annual / 12 * 100) / 100 };
+  }
+
+  function hourlyRate(state) {
+    const f = payFigures(state);
+    return f ? f.hourly : null;
   }
 
   /* Pay day: the 26th (a setting), or the last working day before it. */
@@ -367,15 +379,16 @@
   /* Gross pay on the pay day after month (y, m): that month's enhancements and
    * extra hours (paid a month in arrears) plus the pay day month's salary. */
   function payForecast(state, y, m, summary) {
-    const rate = hourlyRate(state);
-    if (!rate) return null;
+    const pay = payFigures(state);
+    if (!pay) return null;
+    const rate = pay.hourly;
     const s = state.settings, r = s.rates;
     const t = (summary || monthSummary(state, y, m)).totals;
     const next = D.addMonths(y, m, 1);
     const money = x => Math.round(x * 100) / 100;
     const lines = [];
-    const salary = Number(s.annualPay) > 0 ? money(Number(s.annualPay) / 12) : null;
-    if (salary != null) lines.push({ key: 'salary', label: 'Salary for ' + D.monthName(next.m), amount: salary });
+    const salary = pay.monthly;
+    lines.push({ key: 'salary', label: 'Salary for ' + D.monthName(next.m), amount: salary });
     const add = (key, label, minutes, mult) => {
       if (minutes) lines.push({ key, label, hours: minutes / 60, mult, amount: money(minutes / 60 * rate * mult) });
     };
@@ -387,9 +400,11 @@
     if (t.sleepIns && Number(s.sleepInPay) > 0) {
       lines.push({ key: 'sleep', label: 'Sleep-ins', count: t.sleepIns, amount: money(t.sleepIns * Number(s.sleepInPay)) });
     }
+    const total = money(lines.reduce((a, l) => a + l.amount, 0));
+    const day = payday(state, next.y, next.m);
     return {
-      y, m, rate, payday: payday(state, next.y, next.m), lines, salary,
-      total: money(lines.reduce((a, l) => a + l.amount, 0)),
+      y, m, rate, pay, payday: day, lines, salary, total,
+      deductions: SA.deductions ? SA.deductions.compute(s, total, day) : null,
       sleepInsMissing: !!(t.sleepIns && !(Number(s.sleepInPay) > 0)),
     };
   }
@@ -448,6 +463,6 @@
     rotaCell, cellSpec, rotaShifts, storedToShift, shiftToStored, dayRecord, isChanged, freezeDays,
     shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
     describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
-    hourlyRate, payday, payForecast, nextPayMonth,
+    payFigures, hourlyRate, payday, payForecast, nextPayMonth,
   };
 })(window.SA = window.SA || {});

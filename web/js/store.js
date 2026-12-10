@@ -20,8 +20,14 @@
         bhActualWeekendDay: true,
         extraBankHolidays: [],
         removedBankHolidays: [],
-        annualPay: null,
-        hourlyRate: null,
+        payBasis: 'prorata', // 'hourly', 'prorata' (salary for your hours) or 'fulltime'
+        payAmount: null,
+        taxCode: '1257L',
+        pension: { type: 'none', rate: null, fiftyFifty: false, reliefAtSource: false, qualifying: false },
+        studentLoan: '',
+        postgradLoan: false,
+        deductions: [], // { name, amount (£ a month), sacrifice (taken before tax and NI) }
+        lastBackup: null,
         sleepInPay: null,
         payDay: 26,
         showPay: true,
@@ -51,6 +57,15 @@
     const out = Object.assign({}, d, s);
     out.settings = Object.assign({}, d.settings, s.settings || {});
     out.settings.rates = Object.assign({}, d.settings.rates, (s.settings && s.settings.rates) || {});
+    out.settings.pension = Object.assign({}, d.settings.pension, (s.settings && s.settings.pension) || {});
+    // Up to 0.1.3, pay was an annual amount and an optional hourly rate.
+    const old = out.settings;
+    if (old.payAmount == null && (Number(old.annualPay) > 0 || Number(old.hourlyRate) > 0)) {
+      if (Number(old.annualPay) > 0) { old.payBasis = 'prorata'; old.payAmount = Number(old.annualPay); }
+      else { old.payBasis = 'hourly'; old.payAmount = Number(old.hourlyRate); }
+    }
+    delete old.annualPay;
+    delete old.hourlyRate;
     out.templates = Array.isArray(s.templates) ? s.templates : d.templates;
     out.rota = Object.assign({}, d.rota, s.rota || {});
     const len = out.rota.weeks * 7;

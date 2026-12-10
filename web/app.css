@@ -117,6 +117,8 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 .totals th[scope="row"] { text-align: left; font-weight: 500; }
 .totals th[scope="row"] small { display: block; font-weight: 400; }
 .totals thead th { font-size: 0.8rem; color: var(--muted); font-weight: 500; }
+.totals.pay tr.sum th, .totals.pay tr.sum td { border-top: 2px solid var(--line); font-weight: 650; }
+.totals.pay td { white-space: nowrap; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .shifts { font-size: 0.85rem; min-width: 560px; }
 .shifts th, .shifts td { padding: 6px 5px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
