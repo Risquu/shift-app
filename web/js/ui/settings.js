@@ -115,6 +115,8 @@
       '<section><h2>About</h2><p>Shift Hours ' + esc(P.appVersion()) + (P.isApp() ? '' : ' (web)') + '. Free and open source (MIT licence).</p>' +
       '<div class="actions"><button class="btn" data-act="check-update">Check for updates</button></div>' +
       '<p class="small muted" id="update-status">' + (A.ui.update ? updateText(A.ui.update) : '') + '</p>' +
+      (A.ui.update && A.ui.update.newer ? '<div class="actions"><button class="btn primary" data-act="download-update">' +
+        (P.isApp() ? 'Download and install ' : 'Download ') + esc(A.ui.update.latest) + '</button></div>' : '') +
       '<p class="small muted">Nothing you enter leaves this device, except the calendar feed, which is fetched from its own server when you ask.</p></section>' +
       '</main>';
   };
@@ -169,7 +171,11 @@
       if (el) el.textContent = 'Checking…';
       P.checkForUpdate().then(u => { A.ui.update = u; A.render(); }).catch(e => { A.ui.update = { error: e.message }; A.render(); });
     },
-    'download-update': () => { if (A.ui.update && A.ui.update.url) P.openUrl(A.ui.update.url); },
+    'download-update': () => {
+      const u = A.ui.update;
+      if (!u || !u.url) return;
+      if (P.downloadUpdate(u.url, u.latest)) A.toast('Downloading ' + u.latest + '… Android will ask to install it. Your data stays.');
+    },
   });
 
   Object.assign(A.FORMS, {

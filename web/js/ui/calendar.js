@@ -44,7 +44,7 @@
     const u = A.ui.update;
     if (!u || !u.newer) return '';
     return '<div class="banner"><span>Version ' + esc(u.latest) + ' is available.</span>' +
-      '<button class="btn small" data-act="download-update">Download</button></div>';
+      '<button class="btn small" data-act="download-update">Download and install</button></div>';
   }
 
   function setupCard() {

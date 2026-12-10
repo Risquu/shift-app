@@ -201,6 +201,15 @@
     eq(SA.ui.back(), false, 'nothing left: the app may close');
   });
 
+  test('a newer version found in Settings offers its download', () => {
+    A.ui.update = { newer: true, latest: '9.9.9', url: 'https://example.invalid/shift-hours-9.9.9.apk' };
+    view('settings');
+    ok($('[data-act="download-update"]').textContent.includes('9.9.9'), 'download button in Settings');
+    view('calendar');
+    ok($('.banner [data-act="download-update"]'), 'and on the calendar');
+    A.ui.update = null;
+  });
+
   test('no script errors', () => eq(window.__errors, []));
 
   const failed = results.filter(r => !r.ok);

@@ -4,14 +4,15 @@
  *   fetchText(url, id)          fetch a URL natively (no CORS), answer via SA.platform._done(id, ok, text)
  *   saveFile(name, mime, text)  open the system "save as" dialogue
  *   shareText(subject, text)    open the system share sheet
- *   openUrl(url)                open a link in the browser (used to download updates)
+ *   downloadUpdate(url, ver)    download an update's APK and open Android's installer
+ *   openUrl(url)                open a link in the browser
  *   appVersion()                the installed app's version name
  * In a browser the same calls fall back to fetch, a download link and window.open.
  */
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.3.0';
+  SA.VERSION = '0.3.1';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -62,6 +63,15 @@
     return Promise.reject(new Error('Sharing is not available here.'));
   }
 
+  /* In the app (0.3.1 on), download and install in place; otherwise open the
+   * link so the browser downloads it. Returns true when the app is downloading. */
+  function downloadUpdate(url, version) {
+    const b = bridge();
+    if (b && b.downloadUpdate) { b.downloadUpdate(url, String(version || '')); return true; }
+    openUrl(url);
+    return false;
+  }
+
   function openUrl(url) {
     const b = bridge();
     if (b && b.openUrl) { b.openUrl(url); return; }
@@ -100,5 +110,5 @@
     });
   }
 
-  SA.platform = { isApp, fetchText, _done, saveFile, shareText, openUrl, appVersion, cmpVersions, checkForUpdate };
+  SA.platform = { isApp, fetchText, _done, saveFile, shareText, downloadUpdate, openUrl, appVersion, cmpVersions, checkForUpdate };
 })(window.SA = window.SA || {});

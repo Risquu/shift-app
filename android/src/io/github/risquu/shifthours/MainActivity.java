@@ -1,6 +1,11 @@
 package io.github.risquu.shifthours;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.os.Environment;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -164,6 +169,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (downloadDone != null) {
+            try { unregisterReceiver(downloadDone); } catch (IllegalArgumentException ignored) { /* not registered */ }
+        }
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -248,6 +256,54 @@ public class MainActivity extends Activity {
             pendingSave = null;
         } else {
             super.onActivityResult(request, result, data);
+        }
+    }
+
+    /* ---- Updates ------------------------------------------------------------ */
+
+    private long updateDownload = -1;
+    private BroadcastReceiver downloadDone;
+
+    private void startUpdateDownload(String url, String version) {
+        if (!url.startsWith("https://") || !url.endsWith(".apk")) { openExternal(url); return; }
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            String name = "shift-hours-" + version.replaceAll("[^0-9.]", "") + ".apk";
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url))
+                .setTitle("Shift Hours " + version)
+                .setDescription("Update")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
+            if (downloadDone == null) {
+                downloadDone = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, Intent i) {
+                        long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                        if (id == updateDownload) installDownloaded(id);
+                    }
+                };
+                IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadDone, f, Context.RECEIVER_EXPORTED);
+                else registerReceiver(downloadDone, f);
+            }
+            updateDownload = dm.enqueue(req);
+        } catch (Exception e) {
+            openExternal(url); // let the browser download it instead
+        }
+    }
+
+    private void installDownloaded(long id) {
+        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        Uri apk = dm.getUriForDownloadedFile(id);
+        if (apk == null) { toast("The update didn't download. Try again, or download it from GitHub."); return; }
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(apk, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            toast("Open the downloaded update from your notifications to install it.");
         }
     }
 
@@ -348,6 +404,12 @@ public class MainActivity extends Activity {
                     toast("No app on this phone can share text.");
                 }
             });
+        }
+
+        /** Download an update's APK, then open Android's installer on it. Falls back to the browser. */
+        @JavascriptInterface
+        public void downloadUpdate(final String url, final String version) {
+            runOnUiThread(() -> startUpdateDownload(url, version));
         }
 
         @JavascriptInterface
