@@ -702,6 +702,40 @@
     eq(ts.rowTotals.paid, ts.rows.reduce((a, r) => a + r.paid, 0), 'totals add up');
   });
 
+  test('PDF: a valid file (offsets, page count) with the month in it, and no pay', () => {
+    const X = SA.exporter;
+    eq([X.HELV.length, X.HELVB.length], [95, 95], 'a width for every character 32-126');
+    const s = nights(0);
+    s.settings.name = 'Zoë O’Brien'; // characters outside plain ASCII
+    s.days['2027-01-11'] = { note: 'A long note '.repeat(30) };
+    const bytes = X.pdf(X.timesheet(s, 2027, 1), Object.assign(X.defaultParts(), { notes: true, periods: true }));
+    const raw = Array.from(bytes, b => String.fromCharCode(b)).join('');
+    eq(raw.slice(0, 8), '%PDF-1.4');
+    const xref = Number(/startxref\n(\d+)/.exec(raw)[1]);
+    eq(raw.slice(xref, xref + 4), 'xref', 'startxref points at the table');
+    const offsets = raw.slice(xref).split('\n').filter(l => / 00000 n $/.test(l)).map(l => Number(l.slice(0, 10)));
+    offsets.forEach((o, i) => { if (raw.slice(o, o + String(i + 1).length + 6) !== (i + 1) + ' 0 obj') throw new Error('object ' + (i + 1) + ' offset'); });
+    if (!raw.includes('(Timesheet: January 2027, Zo\u00EB O\u0092Brien)')) throw new Error('title in Windows-1252');
+    if (/£/.test(raw)) throw new Error('pay');
+    const pages = Number(/\/Count (\d+)/.exec(raw)[1]);
+    if (!(pages >= 1)) throw new Error('pages');
+    eq((raw.match(/\/Type \/Page /g) || []).length, pages, 'every page listed');
+  });
+
+  test('calendar file: shifts read back with the same times; TOIL taken left out', () => {
+    const s = nights(0);
+    setDay(s, '2027-01-11', [shift('2027-01-11T21:45', '2027-01-12T07:45', 'toil-taken')]);
+    s.days['2027-01-05'] = { note: 'Note; with, commas' };
+    const f = SA.exporter.ics(s, D.parseDate('2027-01-04'), D.parseDate('2027-01-17'), { notes: true });
+    const back = I.parse(f.text);
+    const want = E.shiftsInRange(s, D.parseDate('2027-01-04'), D.parseDate('2027-01-17')).filter(x => x.kind !== 'toil-taken');
+    eq(back.map(e => [e.start, e.end]), want.map(x => [x.start, x.end]));
+    eq(f.count, want.length);
+    const desc = f.text.split('\r\n').filter(l => l.startsWith('DESCRIPTION:'))[1];
+    eq(desc, 'DESCRIPTION:Rostered\\nNote\\; with\\, commas', 'note escaped');
+    if (f.text.split('\r\n').some(l => new TextEncoder().encode(l).length > 75)) throw new Error('a line over 75 octets');
+  });
+
   test('backup round trip', () => {
     const s = nights(0);
     setDay(s, '2027-01-07', [shift('2027-01-07T21:45', '2027-01-08T07:45', 'extra')]);

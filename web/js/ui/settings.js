@@ -25,6 +25,7 @@
       (hint ? '<small>' + hint + '</small>' : '') + '</span></label>';
   }
 
+  /* Pay and deductions: only when the pay forecast is on. */
   function payAndDeductions(s) {
     const figures = E.payFigures(A.state);
     const pension = s.pension || {};
@@ -35,7 +36,6 @@
         money(figures.monthly) + '</b> a month.' + (s.payBasis === 'fulltime' ? ' Full time is ' + s.fullTimeHours + ' h (see Contract).' : '') + '</p>' : '') +
       '<div class="two">' + select('sleepInBasis', 'Sleep-ins are paid', [['night', 'A set amount for each night'], ['hour', 'By the hour asleep']]) +
       num('sleepInPay', s.sleepInBasis === 'hour' ? 'Sleep-in rate, an hour (£)' : 'Sleep-in payment, a night (£)', 'min="0" step="0.01" placeholder="Optional"') + '</div>' +
-      '<div class="two">' + num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday.') + '</div>' +
       '<p class="small muted">Used only for the pay forecast. Stays on this device.</p></section>' +
 
       '<section><h2>Deductions</h2>' +
@@ -59,9 +59,12 @@
       '<label class="check"><input type="checkbox" name="sacrifice"><span>Salary sacrifice<small>Comes off before tax and National Insurance.</small></span></label>' +
       '<div class="actions"><button class="btn" type="submit">Add</button></div></form>' +
       '<p class="small muted">Tax, National Insurance and student loans use ' + esc(SA.deductions.YEARS[SA.deductions.YEARS.length - 1].name) +
-      ' rates for England, Wales and Northern Ireland (Scottish codes starting S use Scottish rates).</p></section>' +
+      ' rates for England, Wales and Northern Ireland (Scottish codes starting S use Scottish rates).</p></section>';
+  }
 
-      '<section><h2>Rates</h2><div class="rates">' +
+  /* Enhancement rates and night hours: whenever enhancements are worked out. */
+  function rates(s) {
+    return '<section><h2>Rates</h2><div class="rates">' +
       num('rates.night', 'Night (+)', 'min="0" step="0.01"') + num('rates.weekend', 'Weekend (+)', 'min="0" step="0.01"') +
       num('rates.bankHoliday', 'Bank holiday (+)', 'min="0" step="0.01"') + num('rates.additional', 'Additional hours (×)', 'min="0" step="0.01"') +
       num('rates.overtime', 'Overtime (×)', 'min="0" step="0.01"') + '</div>' +
@@ -79,16 +82,23 @@
     const removed = (s.removedBankHolidays || []).map(iso => '<span class="tag">' + D.fmtDate(D.parseDate(iso)) +
       ' <button class="link" data-act="bh-restore" data-iso="' + iso + '">restore</button></span>').join(' ');
     const sync = s.lastSync ? 'Last checked ' + new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + '.' : '';
-    const pay = A.payOn();
+    const pay = A.payOn(), moneyOn = A.moneyOn();
+    const mode = !pay ? 'off' : (moneyOn ? 'full' : 'hours');
+    const MODES = [['full', 'Enhancements and a pay forecast'], ['hours', 'Enhancements only (no pay or deductions)'], ['off', 'Nothing: a rota calendar and TOIL tracker']];
     return A.topbar('Settings') + '<main class="settings">' +
-      '<section><h2>Pay and enhancements</h2>' + check('showPay', 'Work out enhancements and pay', 'Turn off to use the app just as a rota calendar and TOIL tracker.') + '</section>' +
+      '<section><h2>Pay and enhancements</h2><label class="field"><span>Work out</span><select data-ch="pay-mode">' +
+      MODES.map(([v, l]) => '<option value="' + v + '"' + (v === mode ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+      '<small>' + { full: 'Hours for each payslip line, and what the pay day should bring after tax and deductions.',
+        hours: 'Hours for each payslip line to check your payslip, without entering any pay details.',
+        off: 'No enhancements or Summary: shifts and TOIL only.' }[mode] + '</small></label></section>' +
 
       '<section><h2>Contract</h2><div class="two">' +
       num('contractHours', 'Contracted hours a week', 'min="1" max="60" step="0.5"') +
       (pay ? num('fullTimeHours', 'Overtime starts above (hours a week)', 'min="1" max="60" step="0.5"') : '') + '</div>' +
-      (pay ? '<p class="small muted">Extra hours up to the overtime line count as additional hours; both are averaged over the rota cycle.</p>' : '') + '</section>' +
+      (pay ? '<p class="small muted">Extra hours up to the overtime line count as additional hours; both are averaged over the rota cycle.</p>' +
+        '<div class="two">' + num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday. Says which payslip a month\'s hours are on.') + '</div>' : '') + '</section>' +
 
-      (pay ? payAndDeductions(s) : '') +
+      (moneyOn ? payAndDeductions(s) : '') + (pay ? rates(s) : '') +
 
       '<section><h2>Bank holidays</h2><p class="small muted">England and Wales, worked out by the app. Add one-offs such as a coronation by hand.</p>' +
       check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday',
@@ -103,10 +113,11 @@
       'data-ch="set" data-k="feedUrl" value="' + esc(s.feedUrl || '') + '" placeholder="webcal://…"></label>' +
       '<p class="small muted">' + A.QUINYX_HELP + ' Kept only on this device. Anyone with the link can see your rota, so treat it like a password.</p>' +
       '<div class="actions"><button class="btn" data-act="sync">Compare the feed with my calendar</button>' +
-      '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div><p class="small muted">' + sync + '</p></section>' +
+      '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div><p class="small muted">' + sync + '</p>' +
+      '<div class="actions"><button class="btn" data-act="cal-open">Add my shifts to a calendar app</button></div></section>' +
 
       '<section><h2>Backup</h2><p class="small muted">Save a backup before changing phones or reinstalling.</p>' +
-      '<p class="small"><b>A backup holds everything you have entered</b>' + (pay ? ', including your pay, tax code and deductions' : '') +
+      '<p class="small"><b>A backup holds everything you have entered</b>' + (moneyOn || s.payAmount != null ? ', including your pay, tax code and deductions' : '') +
       '. Keep it to yourself: save it somewhere only you can open, and don\'t send it to anyone.</p>' +
       '<label class="check"><input type="checkbox" data-ch="backup-link"' + (A.ui.backupLink ? ' checked' : '') + '><span>Include my calendar link' +
       '<small>Left out unless you tick this. Restoring a backup without it keeps the link already on the phone.</small></span></label>' +
@@ -145,6 +156,12 @@
   const OPTIONAL = ['payAmount', 'sleepInPay', 'pension.rate'];
 
   A.CHANGE['backup-link'] = el => { A.ui.backupLink = el.checked; };
+  A.CHANGE['pay-mode'] = el => {
+    const s = A.state.settings;
+    s.showPay = el.value !== 'off';
+    s.showForecast = el.value === 'full';
+    A.commit();
+  };
 
   A.CHANGE.set = el => {
     const k = el.dataset.k, path = k.split('.');

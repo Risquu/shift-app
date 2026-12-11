@@ -70,8 +70,8 @@
         (slip ? '<button class="link" data-act="payslip-clear" data-month="' + key + '">Clear what I typed</button>' : '') + '</div>';
     }
 
-    const f = E.payForecast(state, ui.y, ui.m, sum);
-    const pay = f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
+    const f = A.moneyOn() ? E.payForecast(state, ui.y, ui.m, sum) : null;
+    const pay = !A.moneyOn() ? '' : f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
       '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
 
     const other = row => {
@@ -144,34 +144,79 @@
 
   /* ---- Sharing and exporting ---------------------------------------------- */
 
-  function shareParts() {
-    return A.ui.shareParts || (A.ui.shareParts = X.defaultParts());
+  /* The share sheet's choices, kept between visits. */
+  function prefs() {
+    const s = A.state.settings;
+    const p = s.share = Object.assign({ style: 'full', format: 'pdf', parts: null }, s.share);
+    if (!p.parts) p.parts = X.defaultParts();
+    return p;
   }
+  function shareParts() { return prefs().parts; }
   function sheetData(y, m) {
     const sum = E.monthSummary(A.state, y, m);
     return X.timesheet(A.state, y, m, { payslipDiffs: compare(sum.totals, (A.state.payslips || {})[monthKey(y, m)]) });
   }
 
-  /* The month as short text, with the parts chosen. No pay. */
-  A.monthText = function (y, m, parts) { return X.text(sheetData(y, m), parts || shareParts()); };
+  /* The month as text, with the parts and style chosen. No pay. */
+  A.monthText = function (y, m, parts, style) { return X.text(sheetData(y, m), parts || shareParts(), style || prefs().style); };
+
+  const radios = (ch, value, list) => '<div class="seg" role="radiogroup">' + list.map(([v, l]) => '<label><input type="radio" name="' + ch + '" value="' + v +
+    '" data-ch="' + ch + '"' + (v === value ? ' checked' : '') + '><span>' + l + '</span></label>').join('') + '</div>';
+  const sendButtons = (act, extra) => '<div class="actions">' +
+    '<button class="btn primary" data-act="' + act + '" data-to="email">Email</button>' +
+    '<button class="btn primary" data-act="' + act + '" data-to="whatsapp">WhatsApp</button>' +
+    '<button class="btn" data-act="' + act + '" data-to="any">Other apps</button>' + (extra || '') + '</div>';
 
   A.SHEETS.share = function () {
-    const y = A.ui.y, m = A.ui.m, parts = shareParts(), s = A.state.settings;
+    const y = A.ui.y, m = A.ui.m, p = prefs(), s = A.state.settings;
     const boxes = X.PARTS.map(([k, label]) => '<label class="check"><input type="checkbox" data-ch="share-part" data-k="' + k + '"' +
-      (parts[k] ? ' checked' : '') + '><span>' + label + (k === 'notes' ? '<small>Your day notes, which may name colleagues.</small>' : '') + '</span></label>').join('');
+      (p.parts[k] ? ' checked' : '') + '><span>' + label + '</span></label>').join('');
     return A.sheetHead('Share ' + D.monthName(m) + ' ' + y) + '<div class="body">' +
       '<p class="small muted">Hours only: pay, tax and deductions are never included.</p>' +
       '<fieldset class="kinds"><legend>Include</legend>' + boxes + '</fieldset>' +
       '<label class="field"><span>Your name, for the heading (optional)</span><input name="name" data-ch="set" data-k="name" value="' + esc(s.name || '') +
       '" autocomplete="name" placeholder="For example: A. Smith"><small>Kept on this phone.</small></label>' +
-      '<h3>As a message</h3><pre class="preview">' + esc(A.monthText(y, m)) + '</pre>' +
-      '<div class="actions"><button class="btn primary" data-act="share-text">Share or copy</button></div>' +
-      '<h3>As a timesheet</h3>' +
-      '<div class="actions"><button class="btn" data-act="export" data-f="xlsx">Excel</button>' +
-      '<button class="btn" data-act="export" data-f="docx">Word</button>' +
-      '<button class="btn" data-act="export" data-f="pdf">PDF or print</button></div>' +
-      '<p class="small muted">Excel files open in Google Sheets too: save to Google Drive, or open the file with Sheets. ' +
-      'PDF opens the phone\'s print screen: choose Save as PDF as the printer.</p></div>';
+      '<h3>As a message</h3>' + radios('share-style', p.style, [['full', 'Full'], ['short', 'Short']]) +
+      '<pre class="preview">' + esc(A.monthText(y, m)) + '</pre>' +
+      sendButtons('share-text', '<button class="btn" data-act="share-text" data-to="copy">Copy</button>') +
+      '<h3>As a timesheet</h3>' + radios('share-format', p.format, [['pdf', 'PDF'], ['xlsx', 'Excel'], ['docx', 'Word']]) +
+      sendButtons('export', '<button class="btn" data-act="export" data-to="save">Save</button><button class="btn ghost" data-act="export" data-to="print">Print</button>') +
+      '<p class="small muted">Excel files open in Google Sheets too: save to Google Drive, or open the file with Sheets.</p>' +
+      '<h3>Shifts to another calendar</h3><div class="actions"><button class="btn" data-act="cal-open">Add my shifts to a calendar app</button></div></div>';
+  };
+
+  /* ---- Shifts to another calendar app ------------------------------------ */
+
+  function calOpts() {
+    if (!A.ui.cal) {
+      const { first } = D.monthRange(A.ui.y, A.ui.m);
+      const end = D.addMonths(A.ui.y, A.ui.m, 2);
+      A.ui.cal = { from: D.isoDate(first), to: D.isoDate(D.monthRange(end.y, end.m).last), notes: false };
+    }
+    return A.ui.cal;
+  }
+  function calFile() {
+    const o = calOpts();
+    const first = D.parseDate(o.from), last = D.parseDate(o.to);
+    const name = (A.state.settings.name || '').trim();
+    return X.ics(A.state, Math.min(first, last), Math.max(first, last), { notes: o.notes, calName: name ? 'Shifts, ' + name : 'Shifts' });
+  }
+
+  A.SHEETS.calexport = function () {
+    const o = calOpts(), f = calFile();
+    return A.sheetHead('Shifts to a calendar app') + '<div class="body">' +
+      '<p>Makes a calendar file (.ics) of your shifts, which most calendar apps can import: Samsung Calendar, Outlook, Apple Calendar, and Google Calendar on its website.</p>' +
+      '<div class="two"><label class="field"><span>From</span><input type="date" data-ch="cal-from" value="' + o.from + '"></label>' +
+      '<label class="field"><span>To</span><input type="date" data-ch="cal-to" value="' + o.to + '"></label></div>' +
+      '<label class="check"><input type="checkbox" data-ch="cal-notes"' + (o.notes ? ' checked' : '') + '><span>Include my notes</span></label>' +
+      '<p class="small"><b>' + f.count + (f.count === 1 ? ' shift' : ' shifts') + '</b>. Shifts taken as TOIL are left out.</p>' +
+      '<div class="actions"><button class="btn primary" data-act="cal-send" data-to="open">Open in a calendar app</button>' +
+      '<button class="btn" data-act="cal-send" data-to="save">Save</button></div>' +
+      sendButtons('cal-send') +
+      '<p class="small muted"><b>Google Calendar</b>: its phone app can\'t import files. Save the file (or email it to yourself), then on a computer go to calendar.google.com, Settings, Import and export. ' +
+      'Each shift carries an ID, so apps that recognise it update a shift when you import the same dates again; others may add it twice. ' +
+      'A calendar file is a copy: it doesn\'t follow later changes, so export again after changing your rota.</p>' +
+      '<div class="actions"><button class="btn ghost" data-act="share-month">Back</button></div></div>';
   };
 
   /* ---- Handlers ------------------------------------------------------------ */
@@ -181,30 +226,46 @@
     'payslip-close': () => { setView(false); A.render(); }, // figures stay saved
     'payslip-clear': el => A.undoable('Payslip figures cleared', () => { delete A.state.payslips[el.dataset.month]; setView(false); }),
     'share-month': () => A.openSheet({ type: 'share' }),
-    'share-text': () => {
+    'share-text': el => {
       A.commitTyping();
       const title = D.monthName(A.ui.m) + ' ' + A.ui.y + ' hours';
-      P.shareText(title, A.monthText(A.ui.y, A.ui.m)).then(how => { if (how === 'copied') A.toast('Copied: paste it into a message.'); })
-        .catch(() => A.toast('Could not share.'));
+      const text = A.monthText(A.ui.y, A.ui.m), to = el.dataset.to || 'any';
+      const done = how => { if (how === 'copied') A.toast('Copied: paste it into a message.'); };
+      (to === 'copy' ? P.copyText(text) : P.shareTextTo(title, text, to)).then(done).catch(() => A.toast('Could not share.'));
     },
     'export': el => {
       A.commitTyping();
-      const ts = sheetData(A.ui.y, A.ui.m), parts = shareParts(), f = el.dataset.f;
-      const old = 'This needs the latest app: update from Settings, About.';
-      if (f === 'pdf') {
-        const how = P.printHtml('Timesheet ' + ts.month, X.printPage(ts, parts));
-        if (!how) A.toast(old);
-        else if (how === 'opened') A.toast('Opened in a new tab: print it from there, or save it as a PDF.');
+      const ts = sheetData(A.ui.y, A.ui.m), parts = shareParts(), f = prefs().format, to = el.dataset.to || 'save';
+      if (to === 'print') {
+        if (P.printHtml('Timesheet ' + ts.month, X.printPage(ts, parts)) === 'opened') A.toast('Opened in a new tab: print it from there.');
         return;
       }
-      const ok = f === 'xlsx'
-        ? P.saveBytes(X.fileName(ts, 'xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', X.xlsx(ts, parts))
-        : P.saveBytes(X.fileName(ts, 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', X.docx(ts, parts));
-      if (!ok) A.toast(old);
+      const bytes = f === 'xlsx' ? X.xlsx(ts, parts) : f === 'docx' ? X.docx(ts, parts) : X.pdf(ts, parts);
+      const name = X.fileName(ts, f), mime = X.MIME[f];
+      if (to === 'save') { P.saveBytes(name, mime, bytes); return; }
+      P.shareFile(name, mime, bytes, to, 'Timesheet, ' + ts.month).then(how => { if (how === 'saved') A.toast('Saved: attach it from your downloads.'); })
+        .catch(() => A.toast('Could not share.'));
+    },
+    'cal-open': () => A.openSheet({ type: 'calexport' }),
+    'cal-send': el => {
+      A.commitTyping();
+      const f = calFile(), to = el.dataset.to;
+      if (!f.count) { A.toast('No shifts between those dates.'); return; }
+      const bytes = new TextEncoder().encode(f.text), name = 'shifts-' + calOpts().from + '-to-' + calOpts().to + '.ics';
+      if (to === 'save') { P.saveBytes(name, X.MIME.ics, bytes); return; }
+      P.shareFile(name, X.MIME.ics, bytes, to, 'My shifts').then(how => { if (how === 'saved') A.toast('Saved: open it with your calendar app.'); })
+        .catch(() => A.toast('Could not share.'));
     },
   });
 
-  A.CHANGE['share-part'] = el => { shareParts()[el.dataset.k] = el.checked; A.renderSheet(); };
+  Object.assign(A.CHANGE, {
+    'share-part': el => { shareParts()[el.dataset.k] = el.checked; A.save(); A.renderSheet(); },
+    'share-style': el => { prefs().style = el.value; A.save(); A.renderSheet(); },
+    'share-format': el => { prefs().format = el.value; A.save(); },
+    'cal-from': el => { if (el.value) { calOpts().from = el.value; A.renderSheet(); } },
+    'cal-to': el => { if (el.value) { calOpts().to = el.value; A.renderSheet(); } },
+    'cal-notes': el => { calOpts().notes = el.checked; A.renderSheet(); },
+  });
 
   A.CHANGE.payslip = el => {
     const key = el.dataset.month, k = el.dataset.k;

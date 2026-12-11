@@ -66,7 +66,14 @@ Changed days are underlined in orange. If a change leaves you short of your rota
 Open **Summary** for the month. It lists the hours for each enhancement, ready to compare with the units on the payslip that pays for that month (the 26th of the next month).
 
 - **Check against my payslip:** type in the payslip's units. Each line that matches gets a tick; any difference is shown.
-- **Share** (top right): tick what to include, then send it as a short message, or save a **timesheet** as an Excel file (opens in Google Sheets too), a Word document, or a PDF. Hours only, never pay; notes only if you tick them.
+- **Share** (top right): tick what to include, then send it by **email** or **WhatsApp**, or to any app:
+  - as a **message**, full or short (short: dates like 4/12, rostered shifts unmarked)
+  - as a **timesheet**: PDF, Excel (opens in Google Sheets too) or Word, sent, saved or printed
+
+  Hours only, never pay; notes only if you tick them.
+- **Shifts to your calendar:** Share → Add my shifts to a calendar app makes a calendar file of your shifts between two dates. Samsung Calendar, Outlook and Apple Calendar open it; for Google Calendar, import it on calendar.google.com (Settings, Import and export), since Google's phone app can't import files.
+
+Only want the hours? In **Settings → Pay and enhancements**, choose **Enhancements only**: you get the hours to check your payslip without entering any pay details.
 
 To see your next take-home pay, fill in **Settings**:
 - **Pay:** your hourly rate, the salary for your hours, or the full-time salary.

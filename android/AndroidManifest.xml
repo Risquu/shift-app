@@ -25,5 +25,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Files the user shares (timesheets, calendar files), read-only, to the app they pick. -->
+        <provider
+            android:name=".SharedFiles"
+            android:authorities="io.github.risquu.shifthours.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

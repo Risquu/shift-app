@@ -34,7 +34,9 @@
         sleepInPay: null,
         sleepInBasis: 'night', // 'night': sleepInPay for each sleep-in; 'hour': sleepInPay for each hour asleep
         payDay: 26,
-        showPay: true,
+        showPay: true, // enhancements (and the Summary tab); off: a rota calendar and TOIL tracker
+        showForecast: true, // with showPay: the pay forecast and deductions; off: enhancements only
+        share: { style: 'full', format: 'pdf', parts: null }, // the share sheet's last choices
         theme: 'system',
         feedUrl: '',
         feedClasses: {},

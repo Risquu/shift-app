@@ -39,7 +39,7 @@
       '<div class="cal"><div class="wk">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => '<span>' + x + '</span>').join('') +
       '</div><div class="grid">' + cells + '</div></div>' +
       '<div class="legend"><span><i class="lb"></i>Bank holiday</span><span><i class="lc"></i>Changed from the rota</span><span><i class="ln"></i>Note</span>' +
-      '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + nextPayCard() : hoursCard(sum)) + '</main>';
+      '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + (A.moneyOn() ? nextPayCard() : '') : hoursCard(sum)) + '</main>';
   };
 
   function updateBanner() {

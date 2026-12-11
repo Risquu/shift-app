@@ -128,22 +128,74 @@
     change('.sheet input[data-ch="share-part"][data-k="notes"]', false);
   });
 
-  test('Share: Excel and Word files are made and saved; PDF goes to printing', () => {
-    const P = SA.platform, saved = [], printed = [];
-    const keep = { saveBytes: P.saveBytes, printHtml: P.printHtml };
+  test('Share: the short style drops the payslip line, uses 24/12 and marks only non-rostered shifts', () => {
+    change('.sheet input[data-ch="share-style"][value="short"]', true);
+    const text = $('.sheet pre.preview').textContent;
+    eq(text.split('\n')[0], 'December 2026 hours, A. Tester');
+    ok(text.includes('\n24/12 21:45–07:45 10.00 · N 8.25 BH 7.75'), 'a rostered night: ' + text);
+    ok(/\n14\/12 21:45–07:45 Swap 10\.00/.test(text), 'a swap is marked');
+    ok(!text.includes('Rostered'), 'rostered is assumed');
+    eq(A.state.settings.share.style, 'short', 'remembered');
+    change('.sheet input[data-ch="share-style"][value="full"]', true);
+  });
+
+  test('Share: a message by email, WhatsApp, or copied', () => {
+    const P = SA.platform, sent = [];
+    const keep = { shareTextTo: P.shareTextTo, copyText: P.copyText };
+    P.shareTextTo = (title, text, to) => { sent.push([to, title]); return Promise.resolve('shared'); };
+    P.copyText = text => { sent.push(['copy', text.slice(0, 13)]); return Promise.resolve('copied'); };
+    try {
+      click('.sheet [data-act="share-text"][data-to="email"]');
+      click('.sheet [data-act="share-text"][data-to="whatsapp"]');
+      click('.sheet [data-act="share-text"][data-to="copy"]');
+    } finally { Object.assign(P, keep); }
+    eq(sent, [['email', 'December 2026 hours'], ['whatsapp', 'December 2026 hours'], ['copy', 'December 2026']]);
+  });
+
+  test('Share: timesheets as PDF, Excel or Word, saved, emailed or printed', () => {
+    const P = SA.platform, saved = [], shared = [], printed = [];
+    const keep = { saveBytes: P.saveBytes, shareFile: P.shareFile, printHtml: P.printHtml };
     P.saveBytes = (name, mime, bytes) => { saved.push([name, mime, bytes]); return true; };
+    P.shareFile = (name, mime, bytes, to) => { shared.push([name, to, bytes]); return Promise.resolve('shared'); };
     P.printHtml = (title, html) => { printed.push([title, html]); return 'printing'; };
     try {
-      click('.sheet [data-act="export"][data-f="xlsx"]');
-      click('.sheet [data-act="export"][data-f="docx"]');
-      click('.sheet [data-act="export"][data-f="pdf"]');
+      click('.sheet [data-act="export"][data-to="email"]'); // PDF is the default
+      change('.sheet input[data-ch="share-format"][value="xlsx"]', true);
+      click('.sheet [data-act="export"][data-to="save"]');
+      change('.sheet input[data-ch="share-format"][value="docx"]', true);
+      click('.sheet [data-act="export"][data-to="whatsapp"]');
+      click('.sheet [data-act="export"][data-to="print"]');
     } finally { Object.assign(P, keep); }
-    eq(saved.map(x => x[0]), ['timesheet-2026-12-a-tester.xlsx', 'timesheet-2026-12-a-tester.docx']);
+    eq(shared.map(x => [x[0], x[1]]), [['timesheet-2026-12-a-tester.pdf', 'email'], ['timesheet-2026-12-a-tester.docx', 'whatsapp']]);
+    eq(new TextDecoder().decode(shared[0][2].subarray(0, 8)), '%PDF-1.4', 'a PDF');
+    eq(saved.map(x => x[0]), ['timesheet-2026-12-a-tester.xlsx']);
     const names = SA.exporter.unzip(saved[0][2]).map(f => f.name);
     eq(names, ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']);
     eq(printed[0][0], 'Timesheet December 2026');
     ok(printed[0][1].includes('<h1>Timesheet: December 2026, A. Tester</h1>'), 'print page heading');
-    window.__exports = { xlsx: saved[0][2], docx: saved[1][2], html: printed[0][1] };
+    change('.sheet input[data-ch="share-format"][value="pdf"]', true);
+  });
+
+  // Shifts worked in December (earlier tests add some), as the calendar file should hold.
+  const decWorked = () => E.shiftsInRange(A.state, day('2026-12-01'), day('2026-12-31')).filter(x => x.kind !== 'toil-taken').length;
+
+  test('Shifts to a calendar app: a file of the shifts between two dates', () => {
+    const P = SA.platform, files = [];
+    const keep = { saveBytes: P.saveBytes, shareFile: P.shareFile };
+    P.saveBytes = (name, mime, bytes) => { files.push(['save', name, mime, new TextDecoder().decode(bytes)]); return true; };
+    P.shareFile = (name, mime, bytes, to) => { files.push([to, name, mime, new TextDecoder().decode(bytes)]); return Promise.resolve('shared'); };
+    try {
+      click('.sheet [data-act="cal-open"]');
+      change('.sheet input[data-ch="cal-from"]', '2026-12-01');
+      change('.sheet input[data-ch="cal-to"]', '2026-12-31');
+      ok($('.sheet').textContent.includes(decWorked() + ' shifts'), 'count: ' + $('.sheet p.small b').textContent);
+      click('.sheet [data-act="cal-send"][data-to="open"]');
+      click('.sheet [data-act="cal-send"][data-to="save"]');
+    } finally { Object.assign(P, keep); }
+    eq(files.map(f => [f[0], f[1], f[2]]), [['open', 'shifts-2026-12-01-to-2026-12-31.ics', 'text/calendar'], ['save', 'shifts-2026-12-01-to-2026-12-31.ics', 'text/calendar']]);
+    const events = SA.ical.parse(files[0][3]);
+    eq(events.length, decWorked(), 'read back');
+    ok(events.some(e => D.isoDateTime(e.start) === '2026-12-24T21:45' && D.isoDateTime(e.end) === '2026-12-25T07:45' && e.summary === 'Night'), 'Christmas Eve night');
     A.closeSheet();
   });
 
@@ -289,11 +341,27 @@
 
   test('switching pay off hides the Summary tab', () => {
     view('settings');
-    change('input[data-k="showPay"]', false);
+    change('select[data-ch="pay-mode"]', 'off');
     ok(!$('[data-act="view"][data-v="summary"]'), 'no Summary tab');
     ok(!$('.settings').textContent.includes('Deductions'), 'no pay settings');
-    change('input[data-k="showPay"]', true);
+    change('select[data-ch="pay-mode"]', 'full');
     ok($('[data-act="view"][data-v="summary"]'), 'back');
+  });
+
+  test('enhancements only: Summary and rates, but no pay, forecast or deductions', () => {
+    view('settings');
+    change('select[data-ch="pay-mode"]', 'hours');
+    const txt = $('.settings').textContent;
+    ok(!txt.includes('Deductions') && !txt.includes('Tax code'), 'no deductions');
+    ok(txt.includes('Night hours from') && txt.includes('Pay day'), 'rates and pay day stay');
+    view('calendar');
+    ok(!$('main').textContent.includes('take-home'), 'no next pay card');
+    view('summary');
+    ok(!$('main').textContent.includes('pay forecast'), 'no forecast');
+    ok($('main').textContent.includes('Night'), 'enhancements still shown');
+    view('settings');
+    change('select[data-ch="pay-mode"]', 'full');
+    eq([A.state.settings.showPay, A.state.settings.showForecast], [true, true]);
   });
 
   test('restoring a backup asks first, and can be undone', () => {

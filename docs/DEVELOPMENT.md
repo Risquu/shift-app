@@ -26,16 +26,16 @@ The figures live in a table per tax year, with their sources in the file's heade
   - `js/holidays.js`: bank holidays for England and Wales.
   - `js/deductions.js`: tax, NI, pension, student loans and other deductions.
   - `js/ical.js`: reading a calendar feed and comparing it with the calendar, as blocks of time (so a shift an hour longer is an hour's difference), and only within the feed's window (a shift cut by its edge is compared on the inside only).
-  - `js/export.js`: the month as a timesheet (.xlsx, .docx, or a page to print or save as PDF) or short text. The .xlsx and .docx files are zips of XML written directly, with no library.
+  - `js/export.js`: the month as a timesheet (.pdf, .xlsx, .docx, or a page to print) or as text (full or short), and shifts as a calendar file (.ics). All written directly, with no library: .xlsx and .docx are zips of XML; the PDF uses the standard Helvetica fonts, with their character widths in the file for laying out columns.
   - `js/store.js`: saving, backups and migrating old data. `js/platform.js`: the bridge to the Android app, sharing, and the update check.
   - `js/ui/`: the interface, one file per screen. `core.js` holds the shared parts (state, helpers, sheets, undo, event handling) and the registries each screen adds to: `VIEWS`, `SHEETS`, and the handlers for `data-act` (clicks), `data-ch` (changes) and `data-form` (submits). `main.js` starts the app and is loaded last.
   - `tests/`: `index.html` runs the engine tests, each checked against hours worked out by hand; `ui.html` drives the real interface (taps, typing, forms) through the main journeys.
-- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups, shares text and opens update downloads.
+- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups and exports, prints, shares text and files (to email, WhatsApp or any app; `SharedFiles` hands the latest shared file over read-only), copies text and opens update downloads.
 - `tools/`: `test.sh` runs both test pages in a headless browser (Edge on Windows, Chrome on Linux) and fails if any test does; `build-apk.sh` builds the APK with the Android SDK's own tools (no Gradle), on Windows or Linux.
 
 ## Privacy
 
-Nothing the user enters is sent to the developer: there is no server, analytics or crash reporting. What leaves the phone is listed in Settings → Your data: the calendar feed (fetched from Quinyx on request), the daily update check against GitHub (can be switched off), Android's own backup to the user's Google account (`allowBackup="true"`, kept so data survives a new phone), and whatever the user shares or saves. Backups leave out the calendar link unless the user ticks it. Shared summaries and timesheets never include pay; notes only when ticked. Keep it this way: adding anything that sends data to the developer would make them a data controller for colleagues' data.
+Nothing the user enters is sent to the developer: there is no server, analytics or crash reporting. What leaves the phone is listed in Settings → Your data: the calendar feed (fetched from Quinyx on request), the daily update check against GitHub (can be switched off), Android's own backup to the user's Google account (`allowBackup="true"`, kept so data survives a new phone), and whatever the user shares or saves. Backups leave out the calendar link unless the user ticks it. Shared summaries, timesheets and calendar files never include pay; notes only when ticked. Shared files are written to the app's cache, one at a time. Keep it this way: adding anything that sends data to the developer would make them a data controller for colleagues' data.
 
 ## Building
 

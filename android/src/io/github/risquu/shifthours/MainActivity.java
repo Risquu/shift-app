@@ -3,6 +3,8 @@ package io.github.risquu.shifthours;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.IntentFilter;
 import android.os.Environment;
@@ -323,6 +325,30 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Start a send: WhatsApp (or WhatsApp Business) directly, email apps only, or the usual chooser. */
+    private void sendTo(Intent i, String target, String title) {
+        if ("whatsapp".equals(target)) {
+            for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+                i.setPackage(pkg);
+                try {
+                    startActivity(i);
+                    return;
+                } catch (ActivityNotFoundException ignored) {
+                    // try the next
+                }
+            }
+            i.setPackage(null);
+            toast("WhatsApp isn't on this phone.");
+            return;
+        }
+        if ("email".equals(target)) i.setSelector(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
+        try {
+            startActivity(Intent.createChooser(i, title));
+        } catch (ActivityNotFoundException e) {
+            toast("email".equals(target) ? "No email app on this phone." : "No app on this phone can take this.");
+        }
+    }
+
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
@@ -444,6 +470,67 @@ public class MainActivity extends Activity {
                 });
                 printView = pv;
                 pv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+            });
+        }
+
+        /** Text to an email app, WhatsApp, or any app ('email', 'whatsapp', 'any'). */
+        @JavascriptInterface
+        public void shareTextTo(final String subject, final String text, final String target) {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                i.putExtra(Intent.EXTRA_TEXT, text);
+                sendTo(i, target, subject);
+            });
+        }
+
+        /** A file to an email app, WhatsApp or any app, or opened in an app that reads it ('open'). */
+        @JavascriptInterface
+        public void shareFile(final String name, final String mime, final String base64, final String target, final String subject) {
+            final byte[] bytes;
+            try {
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                runOnUiThread(() -> toast("Could not make the file."));
+                return;
+            }
+            runOnUiThread(() -> {
+                Uri uri;
+                try {
+                    uri = SharedFiles.put(MainActivity.this, name, bytes);
+                } catch (IOException e) {
+                    toast("Could not make the file: " + e.getMessage());
+                    return;
+                }
+                if ("open".equals(target)) {
+                    Intent v = new Intent(Intent.ACTION_VIEW);
+                    v.setDataAndType(uri, mime);
+                    v.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivity(v);
+                    } catch (ActivityNotFoundException e) {
+                        toast("No app on this phone opens this kind of file. Save it or send it instead.");
+                    }
+                    return;
+                }
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(mime);
+                i.putExtra(Intent.EXTRA_STREAM, uri);
+                i.putExtra(Intent.EXTRA_SUBJECT, subject);
+                i.setClipData(ClipData.newRawUri(name, uri));
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                sendTo(i, target, subject);
+            });
+        }
+
+        @JavascriptInterface
+        public void copyText(final String text) {
+            runOnUiThread(() -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null) { toast("Copying is not available."); return; }
+                cm.setPrimaryClip(ClipData.newPlainText("Shift Hours", text));
+                if (Build.VERSION.SDK_INT < 33) toast("Copied"); // Android 13 and later say so themselves
             });
         }
 

@@ -5,6 +5,9 @@
  *   saveFile(name, mime, text)  open the system "save as" dialogue
  *   saveBytes(name, mime, b64)  the same for a binary file, given as base64 (0.4.0 on)
  *   printHtml(title, html)      open Android's print dialogue, which can save a PDF (0.4.0 on)
+ *   shareTextTo(subject, text, target)            text to 'email', 'whatsapp' or 'any' app (0.4.1 on)
+ *   shareFile(name, mime, b64, target, subject)   a file to 'email', 'whatsapp', 'any' app, or 'open' in one (0.4.1 on)
+ *   copyText(text)              put text on the clipboard (0.4.1 on)
  *   shareText(subject, text)    open the system share sheet
  *   downloadUpdate(url, ver)    download an update's APK and open Android's installer
  *   openUrl(url)                open a link in the browser
@@ -14,7 +17,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.4.0';
+  SA.VERSION = '0.4.1';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -55,13 +58,17 @@
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  /* A binary file (an .xlsx or .docx) through the same "save as" dialogue. */
+  function base64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  /* A binary file (an .xlsx, .docx or .pdf) through the same "save as" dialogue. */
   function saveBytes(name, mime, bytes) {
     const b = bridge();
     if (b && b.saveBytes) {
-      let s = '';
-      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-      b.saveBytes(name, mime, btoa(s));
+      b.saveBytes(name, mime, base64(bytes));
       return true;
     }
     if (b) return false; // an older Android shell can't save binary files
@@ -84,6 +91,44 @@
     window.open(url, '_blank');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return 'opened';
+  }
+
+  /* Text to email, WhatsApp or any app. In a browser, email opens the mail
+   * program and WhatsApp its web link. Resolves to 'shared' or 'copied'. */
+  function shareTextTo(title, text, target) {
+    const b = bridge();
+    if (b && b.shareTextTo) { b.shareTextTo(title, text, target); return Promise.resolve('shared'); }
+    if (target === 'email') {
+      window.location.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(text);
+      return Promise.resolve('shared');
+    }
+    if (target === 'whatsapp') {
+      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+      return Promise.resolve('shared');
+    }
+    return shareText(title, text);
+  }
+
+  /* A file to email, WhatsApp, any app, or opened in an app that reads it
+   * ('open', for calendar files). In a browser, the browser's own sharing
+   * where it can share files, otherwise the file is downloaded. Resolves to
+   * 'shared' or 'saved'. */
+  function shareFile(name, mime, bytes, target, title) {
+    const b = bridge();
+    if (b && b.shareFile) { b.shareFile(name, mime, base64(bytes), target, title || name); return Promise.resolve('shared'); }
+    if (typeof File === 'function' && navigator.canShare) {
+      const file = new File([bytes], name, { type: mime });
+      if (navigator.canShare({ files: [file] })) return navigator.share({ files: [file], title: title || name }).then(() => 'shared');
+    }
+    saveBytes(name, mime, bytes);
+    return Promise.resolve('saved');
+  }
+
+  function copyText(text) {
+    const b = bridge();
+    if (b && b.copyText) { b.copyText(text); return Promise.resolve('copied'); }
+    if (navigator.clipboard) return navigator.clipboard.writeText(text).then(() => 'copied');
+    return Promise.reject(new Error('Copying is not available here.'));
   }
 
   /* Share text: the Android share sheet in the app, the browser's own share
@@ -143,5 +188,5 @@
     });
   }
 
-  SA.platform = { isApp, fetchText, _done, saveFile, saveBytes, printHtml, shareText, downloadUpdate, openUrl, appVersion, cmpVersions, checkForUpdate };
+  SA.platform = { isApp, fetchText, _done, saveFile, saveBytes, printHtml, shareText, shareTextTo, shareFile, copyText, downloadUpdate, openUrl, appVersion, cmpVersions, checkForUpdate };
 })(window.SA = window.SA || {});

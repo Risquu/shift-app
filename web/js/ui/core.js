@@ -31,6 +31,8 @@
   A.idx = el => Number(el.dataset.i);
   /* Pay and enhancements can be switched off, leaving a rota calendar and TOIL tracker. */
   A.payOn = () => A.state.settings.showPay !== false;
+  /* Pay in money (the forecast, take-home, deductions), or enhancements only. */
+  A.moneyOn = () => A.payOn() && A.state.settings.showForecast !== false;
 
   A.save = function () {
     try { S.save(A.state); } catch (e) { A.toast('Could not save: ' + e.message); }
