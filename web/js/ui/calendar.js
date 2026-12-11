@@ -29,7 +29,7 @@
       const note = !!(rec && rec.note);
       const cls = ['day', (d < first || d > last) && 'other', D.weekday(d) >= 5 && 'wkend', bh && 'bh',
         d === A.today && 'today', changed && 'changed'].filter(Boolean).join(' ');
-      const label = D.fmtDate(d, true) + (shifts.length ? ', ' + shifts.length + (shifts.length > 1 ? ' shifts' : ' shift') : '') +
+      const label = D.fmtDate(d, true) + (shifts.length ? ', ' + shifts.map(sh => { const t = A.tplOf(sh); return (sh.label || (t && t.name) || 'shift') + ' ' + A.timesText(sh); }).join(', ') : '') +
         (bh ? ', ' + bh.name : '') + (changed ? ', changed' : '') + (note ? ', has a note' : '');
       cells += '<button class="' + cls + '" data-act="day" data-d="' + d + '" aria-label="' + esc(label) + '">' +
         '<span class="num">' + D.ymd(d).d + (note ? '<i class="notemark" aria-hidden="true"></i>' : '') + '</span>' + shifts.map(sh => A.chip(sh)).join('') + '</button>';
@@ -141,6 +141,11 @@
       act('remove-shift', 'Remove', 'ghost') + '</div></div></article>';
   }
 
+  /* Would any of the new shifts overlap one already on the day (skipping index skip, being replaced)? */
+  function overlaps(list, added, skip) {
+    return added.some(a => list.some((b, j) => j !== skip && a.start < b.end && b.start < a.end));
+  }
+
   /* Write a day's shifts (without saving: callers go through A.undoable). */
   function writeDay(d, shifts) { E.setDayShifts(A.state, d, shifts); }
 
@@ -168,14 +173,14 @@
       const sd = D.dayOf(sh.start);
       v = {
         tpl: sh.templateId || '', start: D.fmtTime(sh.start), end: D.fmtTime(sh.end),
-        startNext: sd > d, endNext: D.dayOf(sh.end) > sd, kind: sh.kind, label: sh.label || '',
+        startNext: sd > d, endNext: sh.end - sh.start > D.DAY, kind: sh.kind, label: sh.label || '',
         sleep: sh.sleep[0] ? { start: D.fmtTime(sh.sleep[0].start), end: D.fmtTime(sh.sleep[0].end) } : null,
       };
     } else {
       const t = tpls[0];
       v = {
         tpl: t ? t.id : '', start: t ? t.start : '09:00', end: t ? t.end : '17:00', startNext: false,
-        endNext: t ? (!!t.nextDay || D.parseTime(t.end) <= D.parseTime(t.start)) : false,
+        endNext: t ? (!!t.nextDay && D.parseTime(t.end) > D.parseTime(t.start)) : false,
         kind: null, label: '', sleep: t && t.sleep ? t.sleep : null,
       };
     }
@@ -186,12 +191,12 @@
       '</select></label>' +
       '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + v.start + '"></label>' +
       '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + v.end + '"></label></div>' +
-      '<label class="check"><input type="checkbox" name="endNext"' + (v.endNext ? ' checked' : '') + '><span>Ends the next day' +
-      '<small>Automatic for overnight shifts.</small></span></label>' +
-      '<label class="check"><input type="checkbox" name="startNext"' + (v.startNext ? ' checked' : '') + '><span>Starts the day after ' +
-      D.weekdayName(d) + '</span></label>' +
+      '<label class="check"><input type="checkbox" name="endNext"' + (v.endNext ? ' checked' : '') + '><span>Over 24 hours' +
+      '<small>Overnight shifts need no tick.</small></span></label>' +
+      '<label class="check"><input type="checkbox" name="startNext"' + (v.startNext ? ' checked' : '') + '><span>Starts after midnight, on ' +
+      D.weekdayName(d + 1) + '</span></label>' +
       '<label class="check"><input type="checkbox" name="hasSleep"' + (v.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
-      '<div class="two"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (v.sleep ? v.sleep.start : '23:00') + '"></label>' +
+      '<div class="two sleepfields"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (v.sleep ? v.sleep.start : '23:00') + '"></label>' +
       '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (v.sleep ? v.sleep.end : '07:00') + '"></label></div>' +
       kindRadios(v.kind) +
       '<label class="field"><span>Label (optional)</span><input name="label" value="' + esc(v.label) + '" placeholder="e.g. covering a colleague"></label>' +
@@ -255,7 +260,7 @@
       const f = el.form, t = E.templateById(A.state, el.value);
       if (!t) return;
       f.start.value = t.start; f.end.value = t.end;
-      f.endNext.checked = !!t.nextDay || D.parseTime(t.end) <= D.parseTime(t.start);
+      f.endNext.checked = !!t.nextDay && D.parseTime(t.end) > D.parseTime(t.start);
       f.hasSleep.checked = !!t.sleep;
       if (t.sleep) { f.sleepStart.value = t.sleep.start; f.sleepEnd.value = t.sleep.end; }
     },
@@ -278,9 +283,12 @@
         templateId: same ? t.id : null, label: (f.get('label') || '').trim() || (same ? '' : (t ? t.name + ' (changed times)' : '')),
       });
       sh.day = d;
+      const list = E.shiftsForDay(A.state, d);
+      if (i != null && list[i] && list[i].kind === 'toil-taken' && sh.kind === 'toil-taken') sh.was = list[i].was; // still a swap, say, when worked after all
+      if (sh.end - sh.start > 25 * 60) { A.toast('That\'s over 25 hours: check the times and the "Over 24 hours" tick.'); return; }
+      if (overlaps(list, [sh], i)) { A.toast('That overlaps another shift on this day.'); return; }
       A.ui.sheet = { type: 'day', d };
       A.undoable(i == null ? 'Shift added' : 'Shift changed', () => {
-        const list = E.shiftsForDay(A.state, d);
         if (i == null) list.push(sh); else list[i] = sh;
         writeDay(d, list);
       });
@@ -292,12 +300,12 @@
       const list = E.shiftsForDay(A.state, d);
       const main = list.find(s => s.kind === 'rota' || s.kind === 'swap' || s.kind === 'extra');
       if (!main || (!early && !late)) { A.toast('Nothing to add.'); return; }
+      const add = [];
+      if (early) add.push({ day: d, start: main.start - early, end: main.start, sleep: [], kind, label: 'Came in early', templateId: null });
+      if (late) add.push({ day: d, start: main.end, end: main.end + late, sleep: [], kind, label: 'Stayed late', templateId: null });
+      if (overlaps(list, add)) { A.toast('Some of that time is already recorded on this day.'); return; }
       A.ui.sheet = { type: 'day', d };
-      A.undoable('Extra time added', () => {
-        if (early) list.push({ day: d, start: main.start - early, end: main.start, sleep: [], kind, label: 'Came in early', templateId: null });
-        if (late) list.push({ day: d, start: main.end, end: main.end + late, sleep: [], kind, label: 'Stayed late', templateId: null });
-        writeDay(d, list);
-      });
+      A.undoable('Extra time added', () => { writeDay(d, list.concat(add)); });
     },
     'short': (f, form) => {
       const d = Number(form.dataset.d);

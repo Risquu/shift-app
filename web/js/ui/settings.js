@@ -30,7 +30,7 @@
     const figures = E.payFigures(A.state);
     const pension = s.pension || {};
     return '<section><h2>Pay</h2><div class="two">' +
-      select('payBasis', 'I know my', [['hourly', 'Hourly rate'], ['prorata', 'Salary for my hours (pro rata)'], ['fulltime', 'Full-time salary']]) +
+      select('payBasis', 'I know my', [['hourly', 'Hourly rate'], ['prorata', 'Pro-rata salary'], ['fulltime', 'Full-time salary']]) +
       num('payAmount', 'Amount (£)', 'min="0" step="0.01" placeholder="' + ({ hourly: 'For example 13.70', fulltime: 'For example 26450' }[s.payBasis] || 'For example 25000') + '"') + '</div>' +
       (figures ? '<p class="small">= <b>' + money(figures.hourly) + '</b> an hour, <b>' + money(figures.annual) + '</b> a year for ' + s.contractHours + ' h a week, <b>' +
         money(figures.monthly) + '</b> a month.' + (s.payBasis === 'fulltime' ? ' Full time is ' + s.fullTimeHours + ' h (see Contract).' : '') + '</p>' : '') +
@@ -43,7 +43,7 @@
       esc(s.taxCode || '1257L') + '"><small>On your payslip; usually 1257L.</small></label>' +
       select('studentLoan', 'Student loan', [['', 'None'], ['plan1', 'Plan 1'], ['plan2', 'Plan 2'], ['plan4', 'Plan 4 (Scotland)'], ['plan5', 'Plan 5']]) + '</div>' +
       check('postgradLoan', 'Postgraduate loan') +
-      '<div class="two">' + select('pension.type', 'Pension', [['none', 'None'], ['lgps', 'LGPS (council pension)'], ['other', 'Other workplace pension']]) +
+      '<div class="two">' + select('pension.type', 'Pension', [['none', 'None'], ['lgps', 'LGPS'], ['other', 'Other pension']]) +
       (pension.type === 'none' ? '' : num('pension.rate', pension.type === 'lgps' ? 'Your rate (%)' : 'Your contribution (%)',
         'min="0" max="100" step="0.1" placeholder="' + (pension.type === 'lgps' ? 'Worked out' : 'e.g. 5') + '"',
         pension.type === 'lgps' ? 'Blank: worked out from your pay.' : '')) + '</div>' +
@@ -167,7 +167,8 @@
         if (!OPTIONAL.includes(k)) { A.render(); return; } // required: put it back
         v = null;
       } else { v = Number(el.value); if (!isFinite(v) || v < 0) { A.render(); return; } }
-    } else v = el.value.trim();
+    } else if (el.type === 'time' && !el.value) { A.render(); return; } // emptied: put it back
+    else v = el.value.trim();
     if (k === 'taxCode') {
       v = v.toUpperCase();
       if (!SA.deductions.parseCode(v)) { A.toast('Tax code not recognised (e.g. 1257L).'); A.render(); return; }

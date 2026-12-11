@@ -93,5 +93,6 @@ It's an estimate, so check it against your payslip.
 - **TOIL** keeps your balance: time banked from the calendar plus anything you add on the TOIL screen.
 - **Just a rota calendar?** In Settings → Pay and enhancements, choose **Nothing**: shifts and TOIL only, no Summary.
 - Bank holidays are filled in automatically.
+- **When the clocks change**, a night counts by its clock times (21:45 to 07:45 is always 10 h), as payroll counts it.
 
 Free and open source under the [MIT licence](LICENSE). For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

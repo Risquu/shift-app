@@ -9,7 +9,7 @@
     const balance = entries.reduce((a, e) => a + e.minutes, 0);
     const list = entries.slice().reverse().map(e => '<div class="toilrow"><span class="amt ' + (e.minutes >= 0 ? 'plus' : 'minus') + '">' +
       (e.minutes >= 0 ? '+' : '−') + hrs(Math.abs(e.minutes)) + '</span><div class="grow"><div>' + D.fmtDate(e.day, true) + '</div>' +
-      '<small>' + esc(e.label || (e.source === 'shift' ? E.kind(e.kind).label : (e.minutes >= 0 ? 'Earned' : 'Taken'))) +
+      '<small>' + esc(e.source === 'shift' ? E.kind(e.kind).label + (e.label ? ' (' + e.label + ')' : '') : (e.label || (e.minutes >= 0 ? 'Earned' : 'Taken'))) +
       (e.source === 'shift' ? ' · from the calendar' : '') + '</small></div>' +
       (e.source === 'manual' ? '<button class="btn small ghost" data-act="toil-del" data-i="' + e.index + '">Delete</button>'
         : '<button class="btn small ghost" data-act="day" data-d="' + e.day + '">Open</button>') + '</div>').join('');
@@ -17,7 +17,7 @@
       '<p class="small muted">From the calendar, plus entries added here.</p></section>' +
       '<section class="card"><h2>Add an entry</h2><form data-form="toil-add">' +
       '<div class="two"><label class="field"><span>Date</span><input type="date" name="date" required value="' + D.isoDate(A.today) + '"></label>' +
-      '<label class="field"><span>Hours</span><input type="number" name="hours" required min="0.25" step="0.25" inputmode="decimal" placeholder="1.5"></label></div>' +
+      '<label class="field"><span>Hours</span><input type="number" name="hours" required min="0.01" step="0.01" inputmode="decimal" placeholder="1.5"></label></div>' +
       '<fieldset><legend>Type</legend><label class="radio"><input type="radio" name="type" value="earned" checked><span>Earned</span></label>' +
       '<label class="radio"><input type="radio" name="type" value="taken"><span>Taken</span></label></fieldset>' +
       '<label class="field"><span>Note</span><input name="note" placeholder="e.g. NVQ study"></label>' +

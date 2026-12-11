@@ -60,7 +60,7 @@
     $undo.innerHTML = '<span>' + A.esc(label) + '</span><button class="btn small" data-act="undo">Undo</button>';
     $undo.classList.add('show');
     clearTimeout(A.undoable.timer);
-    A.undoable.timer = setTimeout(A.dropUndo, 8000);
+    A.undoable.timer = setTimeout(A.dropUndo, 12000);
   };
   A.dropUndo = function () {
     A.ui.undo = null;
@@ -148,11 +148,30 @@
 
   A.topbar = title => '<header class="top"><h1>' + title + '</h1></header>';
 
+  /* Redrawing replaces the page, so the field that had focus (often the next
+   * one, after Tab or the keyboard's Next) is found again and refocused. */
+  const FOCUS_ATTRS = ['data-ch', 'data-k', 'data-act', 'data-month', 'data-d', 'data-i', 'data-v', 'data-key', 'data-iso', 'data-f', 'data-to', 'name', 'value'];
+  function focusKey() {
+    const a = document.activeElement;
+    if (!a || a === document.body || !(a.closest('#app') || a.closest('#sheet-root'))) return null;
+    if (a.classList.contains('sheet')) return null;
+    const attrs = FOCUS_ATTRS.filter(n => a.hasAttribute(n) && !(n === 'value' && a.type !== 'radio' && a.type !== 'checkbox'))
+      .map(n => '[' + n + '="' + CSS.escape(a.getAttribute(n)) + '"]').join('');
+    return attrs ? a.tagName.toLowerCase() + attrs : null;
+  }
+  function refocus(key) {
+    if (!key) return false;
+    const el = document.querySelector(key);
+    if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+    return !!el;
+  }
+
   A.render = function () {
+    const key = focusKey();
     applyTheme();
     if (A.ui.view === 'summary' && !A.payOn()) A.ui.view = 'calendar';
     $app.innerHTML = A.VIEWS[A.ui.view]() + nav();
-    A.renderSheet();
+    A.renderSheet(key);
   };
 
   /* ---- Sheets ------------------------------------------------------------- */
@@ -164,7 +183,8 @@
       (extra ? '<div class="tags">' + extra + '</div>' : '') + '</header>';
   };
 
-  A.renderSheet = function () {
+  A.renderSheet = function (key) {
+    if (key === undefined) key = focusKey();
     const s = A.ui.sheet;
     if (!s) { $sheet.innerHTML = ''; document.body.classList.remove('locked'); return; }
     const keep = $sheet.querySelector('.sheet');
@@ -175,7 +195,7 @@
     document.body.classList.add('locked');
     const el = $sheet.querySelector('.sheet');
     el.scrollTop = top;
-    if (!top) el.focus({ preventScroll: true });
+    if (!refocus(key) && !keep) el.focus({ preventScroll: true });
   };
 
   /* Typing is saved when a field loses focus. Closing by Escape or the Android
@@ -227,7 +247,12 @@
     e.preventDefault();
     A.FORMS[form.dataset.form](new FormData(form), form);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && A.ui.sheet) A.closeSheet(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && A.ui.sheet) A.closeSheet();
+    // Rows that act like buttons (the Summary's shifts) open with Enter or Space.
+    const el = e.target.closest && e.target.closest('tr[data-act]');
+    if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); el.click(); }
+  });
 
   /* The Android back button: close a sheet, then go back to the calendar. */
   A.back = function () {

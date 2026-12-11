@@ -339,6 +339,90 @@
     A.state.settings.feedUrl = '';
   });
 
+  test('add a shift: a day shift typed over the Night default is 7.5 h, not 31.5 h (blind review, 11 Dec)', () => {
+    view('calendar');
+    openDay('2026-12-15');
+    click('.sheet [data-act="add-shift"]');
+    ok(!el('form[data-form="shift"] input[name="endNext"]').checked, 'no "over 24 hours" tick from the Night type');
+    change('form[data-form="shift"] input[name="start"]', '08:00');
+    change('form[data-form="shift"] input[name="end"]', '15:30');
+    el('.sheet input[name="kind"][value="extra"]').checked = true;
+    el('form[data-form="shift"]').requestSubmit();
+    eq(shiftsOn('2026-12-15').map(s => (s.end - s.start) / 60), [7.5]);
+    click('.sheet [data-act="add-shift"]');
+    change('form[data-form="shift"] input[name="start"]', '08:00');
+    change('form[data-form="shift"] input[name="end"]', '15:30');
+    change('form[data-form="shift"] input[name="endNext"]', true);
+    el('.sheet input[name="kind"][value="extra"]').checked = true;
+    el('form[data-form="shift"]').requestSubmit();
+    eq(shiftsOn('2026-12-15').length, 1, 'a 31.5-hour shift is refused');
+    A.closeSheet();
+    click('#undo [data-act="undo"]');
+  });
+
+  test('staying late twice is refused, not counted twice', () => {
+    view('calendar');
+    openDay('2026-12-12');
+    const before = shiftsOn('2026-12-12').length;
+    for (let n = 0; n < 2; n++) {
+      click('.sheet [data-act="early-late"]');
+      el('.sheet input[name="as"][value="extra"]').checked = true;
+      el('form[data-form="earlylate"]').requestSubmit();
+    }
+    eq(shiftsOn('2026-12-12').length, before + 1);
+    A.closeSheet();
+    click('#undo [data-act="undo"]');
+  });
+
+  test('"Everywhere, past dates too" changes past dates even after a dated change', () => {
+    const snap = JSON.stringify(A.state);
+    view('rota');
+    const pastNight = '2026-11-10';
+    click('.rcell[data-i="0"]');
+    click('.sheet [data-act="pick-cell"][data-v="night"]');
+    click('[data-act="draft-save"]');
+    el('.sheet form[data-form="scope-date"]').requestSubmit(); // from today
+    eq(shiftsOn(pastNight).length, 1, 'past night kept');
+    const cell = E.rotaCell(A.state, day(pastNight));
+    const i = A.state.rota.cells.indexOf(cell);
+    click('.rcell[data-i="' + i + '"]');
+    click('.sheet [data-act="pick-cell"][data-v=""]');
+    click('[data-act="draft-save"]');
+    click('.sheet [data-act="scope"][data-v="all"]');
+    eq(shiftsOn(pastNight).length, 0, 'now gone in the past too');
+    A.state = SA.store.migrate(JSON.parse(snap)); // undo only goes back one step
+    A.dropUndo();
+    A.commit();
+  });
+
+  test('changing only a shift type\'s colour doesn\'t ask "from when?"', () => {
+    view('rota');
+    click('[data-act="tpl-edit"][data-id="night"]');
+    change('form[data-form="tpl"] select[name="colour"]', 'rose');
+    el('form[data-form="tpl"]').requestSubmit();
+    click('[data-act="draft-save"]');
+    ok(!$('.sheet'), 'saved straight away');
+    eq(E.templateById(A.state, 'night').colour, 'rose');
+    click('#undo [data-act="undo"]');
+  });
+
+  test('focus stays on the field after a change redraws the page', () => {
+    view('summary');
+    click('[data-act="share-month"]');
+    const name = A.state.settings.name;
+    el('.sheet input[data-k="name"]').focus();
+    change('.sheet input[data-k="name"]', 'Someone');
+    eq(document.activeElement && document.activeElement.dataset.k, 'name');
+    change('.sheet input[data-k="name"]', name);
+    A.closeSheet();
+  });
+
+  test('an emptied night-hours time is put back, not read as midnight', () => {
+    view('settings');
+    change('input[data-k="nightStart"]', '');
+    eq(A.state.settings.nightStart, '20:00');
+  });
+
   test('switching pay off hides the Summary tab', () => {
     view('settings');
     change('select[data-ch="pay-mode"]', 'off');

@@ -18,7 +18,7 @@
   const D = SA.dates;
 
   function unfold(text) {
-    const raw = String(text).replace(/\r\n?/g, '\n').split('\n');
+    const raw = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
     const lines = [];
     for (const line of raw) {
       if (/^[ \t]/.test(line) && lines.length) { lines[lines.length - 1] += line.slice(1); continue; }
@@ -143,6 +143,9 @@
     for (const e of events) {
       const c = classOf(e.summary, classes);
       if ((c !== 'work' && c !== 'sleep') || e.end <= e.start) continue;
+      // An all-day entry (training, a bank holiday) isn't a 24-hour shift unless chosen as one.
+      const allDay = e.allDay || (e.start % D.DAY === 0 && e.end - e.start >= D.DAY);
+      if (allDay && !(classes && classes[e.summary])) continue;
       if (cur && e.start <= cur.end) {
         cur.end = Math.max(cur.end, e.end);
         cur.names.push(e.summary);
@@ -301,7 +304,7 @@
       const leave = leaveDays.has(day);
       const imp = feedByDay.get(day) || [];
       const sig = signature(imp, leave);
-      const rota = E.rotaShifts(state, day);
+      const rota = E.baseShifts(state, day);
       const rotaMatches = E.isChanged(state, day) && rota.length === imp.length &&
         rota.every(r => imp.some(i => i.start === r.start && i.end === r.end));
       const diff = { day, type, imported: g.feed, mine: g.mine, delta, sig, leave, rotaMatches, cutL, cutR };
@@ -360,10 +363,14 @@
     return null;
   }
 
-  function applyDecision(state, diff, choice) {
+  /* Apply one decision. opts.settle false leaves the day unsettled (another
+   * difference on it is still undecided), so it comes up again. */
+  function applyDecision(state, diff, choice, opts) {
     const E = SA.engine;
     const iso = D.isoDate(diff.day);
+    const settle = !(opts && opts.settle === false);
     const mark = () => {
+      if (!settle) return;
       const rec = Object.assign({}, state.days[iso]);
       rec.importSig = diff.sig;
       state.days[iso] = rec;

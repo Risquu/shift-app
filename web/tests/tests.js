@@ -473,6 +473,33 @@
     eq(r.diffs.map(d => [D.isoDate(d.day), d.type]), rotaNights(s, '2027-01-21', '2027-01-21').map(x => [x, 'missing']));
   });
 
+  test('feed: two differences on one day are decided separately (blind review, 11 Dec)', () => {
+    const s = nights(0);
+    const night = rotaNights(s, '2027-01-04', '2027-01-30')[3];
+    const next = D.isoDate(D.parseDate(night) + 1);
+    // That night ends at 06:45 in Quinyx, and Quinyx has a separate 08:00-12:00 shift the same day.
+    const list = nightFeed(s, '2027-01-04', '2027-01-30', { [night]: { end: '06:45' } }).concat([[night + 'T08:00', night + 'T12:00', 'Day Shift']]);
+    const events = I.parse(rawFeed(list));
+    const r = I.reconcile(s, events);
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.type]).sort(), [[night, 'added'], [night, 'times']]);
+    I.applyDecision(s, r.diffs.find(d => d.type === 'added'), 'add-extra', { settle: false });
+    I.applyDecision(s, r.diffs.find(d => d.type === 'times'), 'keep', { settle: true });
+    eq(E.shiftsForDay(s, D.parseDate(night)).map(x => [x.kind, D.isoDateTime(x.start), D.isoDateTime(x.end)]),
+      [['extra', night + 'T08:00', night + 'T12:00'], ['rota', night + 'T21:45', next + 'T07:45']], 'the day shift added; the night left alone');
+    eq(I.reconcile(s, events).diffs.length, 0, 'settled');
+  });
+
+  test('feed: all-day entries that aren\'t rest days or leave are not 24-hour shifts', () => {
+    const s = nights(0);
+    const list = nightFeed(s, '2027-01-04', '2027-01-30').concat([['2027-01-14T00:00', '2027-01-15T00:00', 'Training']]);
+    eq(I.reconcile(s, I.parse(rawFeed(list))).diffs.length, 0);
+    const r = I.reconcile(s, I.parse(rawFeed(list)), { Training: 'work' });
+    eq(r.diffs.map(d => d.type), ['added'], 'unless chosen as a shift');
+  });
+
+  test('feed: a byte-order mark at the start is ignored', () =>
+    eq(I.parse('﻿' + rawFeed([['2027-01-04T09:00', '2027-01-04T17:00', 'Day']])).length, 1));
+
   test('feed: webcal links become https', () =>
     eq(I.feedUrl('webcal://app.example.com/webcal/?id=abc'), 'https://app.example.com/webcal/?id=abc'));
 
@@ -503,6 +530,22 @@
     eq(E.periodSummary(s, 0).owed, h(10), 'removing a frozen night owes it');
     E.resetDay(s, D.parseDate('2027-01-11'));
     eq([E.shiftsForDay(s, D.parseDate('2027-01-11')).length, E.periodSummary(s, 0).owed], [1, 0], 'back to the old rota, not the new');
+  });
+
+  test('days changed by hand before a rota change are still judged against the old rota (blind review, 11 Dec)', () => {
+    const s = nights(0);
+    const removed = rotaNights(s, '2027-01-04', '2027-01-30')[2];
+    setDay(s, removed, []);
+    setDay(s, '2027-01-07', [shift('2027-01-07T21:45', '2027-01-08T07:45', 'extra')]); // an off day
+    const owedBefore = E.periodSummary(s, 0).owed;
+    E.unfreezeFrom(s, D.parseDate('2027-03-01'));
+    E.freezeDays(s, D.parseDate('2027-03-01') - 400, D.parseDate('2027-02-28'));
+    s.rota.cells = s.rota.cells.map(c => (c ? null : { t: 'night' })); // the opposite pattern
+    eq([owedBefore, E.periodSummary(s, 0).owed], [h(10), h(10)], 'still 10 h owed');
+    eq(E.dayBalance(s, D.parseDate('2027-01-07')).diff, 0, 'the extra night is not short of the new rota');
+    E.resetDay(s, D.parseDate(removed));
+    eq(E.shiftsForDay(s, D.parseDate(removed)).length, 1, 'back to the old rota\'s night');
+    eq(E.shiftsForDay(s, D.parseDate('2027-01-07')).length, 1, 'the extra night stays');
   });
 
   test('a rota change from a future date: days before it keep the old rota', () => {
@@ -748,6 +791,8 @@
     const want = E.shiftsInRange(s, D.parseDate('2027-01-04'), D.parseDate('2027-01-17')).filter(x => x.kind !== 'toil-taken');
     eq(back.map(e => [e.start, e.end]), want.map(x => [x.start, x.end]));
     eq(f.count, want.length);
+    if (!SA.exporter.ics(Object.assign(s, { days: Object.assign(s.days, { '2027-01-06': { note: 'a\\b' } }) }), D.parseDate('2027-01-06'), D.parseDate('2027-01-06'), { notes: true }).text.includes('a\\\\b')) throw new Error('backslash escaped');
+    if (!/UID:shift-2027-01-04-1@/.test(f.text)) throw new Error('one ID per day and slot');
     const desc = f.text.split('\r\n').filter(l => l.startsWith('DESCRIPTION:'))[1];
     eq(desc, 'DESCRIPTION:Rostered\\nNote\\; with\\, commas', 'note escaped');
     if (f.text.split('\r\n').some(l => new TextEncoder().encode(l).length > 75)) throw new Error('a line over 75 octets');

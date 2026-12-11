@@ -85,10 +85,10 @@
       '<label class="field"><span>Calendar code (up to 3 letters)</span><input name="code" required maxlength="3" value="' + esc(t.code) + '" placeholder="E"></label>' +
       '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + t.start + '"></label>' +
       '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + t.end + '"></label></div>' +
-      '<label class="check"><input type="checkbox" name="nextDay"' + (t.nextDay ? ' checked' : '') + '><span>Ends the next day' +
-      '<small>Automatic for overnight shifts.</small></span></label>' +
+      '<label class="check"><input type="checkbox" name="nextDay"' + (t.nextDay && D.parseTime(t.end) > D.parseTime(t.start) ? ' checked' : '') + '><span>Over 24 hours' +
+      '<small>Overnight shifts need no tick.</small></span></label>' +
       '<label class="check"><input type="checkbox" name="hasSleep"' + (t.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
-      '<div class="two"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (t.sleep ? t.sleep.start : '23:00') + '"></label>' +
+      '<div class="two sleepfields"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (t.sleep ? t.sleep.start : '23:00') + '"></label>' +
       '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (t.sleep ? t.sleep.end : '07:00') + '"></label></div>' +
       '<label class="field"><span>Colour</span><select name="colour">' + COLOURS.map(c => '<option value="' + c + '"' + (c === t.colour ? ' selected' : '') + '>' + A.cap(c) + '</option>').join('') + '</select></label>' +
       '<div class="actions"><button class="btn primary" type="submit">Done</button>' +
@@ -121,6 +121,17 @@
    * between today and a future start are frozen as they were. Days changed by
    * hand are left alone; days frozen by an earlier change from the start day
    * on get the new rota. */
+  /* The times the rota puts shifts at, to tell a real rota change from a cosmetic one. */
+  function plan(rota, templates) {
+    const st = Object.assign({}, A.state, { rota, templates });
+    return JSON.stringify([rota.start, rota.weeks, rota.cells.map(c => {
+      const s = E.cellSpec(st, c);
+      if (!s) return null;
+      const sh = E.specToShift(s, 0, 'rota'); // the actual span, however "next day" is stored
+      return [sh.start, sh.end, sh.sleep];
+    })]);
+  }
+
   function saveDraft(scope, fromDay) {
     const dr = A.ui.draft;
     A.ui.draft = null;
@@ -131,6 +142,8 @@
         E.unfreezeFrom(A.state, from);
         E.freezeDays(A.state, Math.min(from, A.today) - 400, from - 1);
       }
+      // Everywhere: earlier rota changes stop holding past days to the old rota.
+      if (scope === 'all') E.unfreezeFrom(A.state, -Infinity);
       A.state.rota = dr.rota;
       A.state.templates = dr.templates;
     });
@@ -155,8 +168,10 @@
       const dr = A.ui.draft;
       if (!dr) return;
       if (!dr.rota.start) { A.toast('Set the date week 1 starts first.'); return; }
-      if (A.state.rota.start && D.parseDate(A.state.rota.start) < A.today) A.openSheet({ type: 'scope' });
-      else saveDraft('all');
+      // Only a change to when shifts fall needs "from when?"; a new name or colour doesn't.
+      const planChanged = plan(dr.rota, dr.templates) !== plan(A.state.rota, A.state.templates);
+      if (planChanged && A.state.rota.start && D.parseDate(A.state.rota.start) < A.today) A.openSheet({ type: 'scope' });
+      else saveDraft(planChanged ? 'all' : 'same');
     },
     'scope': el => saveDraft(el.dataset.v),
   });

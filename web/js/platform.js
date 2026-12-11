@@ -17,7 +17,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.4.4';
+  SA.VERSION = '0.4.5';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;

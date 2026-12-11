@@ -128,7 +128,11 @@
     for (let d = first; d <= last; d++) {
       const iso = D.isoDate(d);
       const rec = state.days[iso];
-      if (rec && rec.shifts) continue;
+      if (rec && rec.shifts) {
+        // Changed by hand: remember what the old rota planned, for hours owed and "Back to the rota".
+        if (!rec.frozen && !rec.base) state.days[iso] = Object.assign({}, rec, { base: rotaShifts(state, d).map(shiftToStored) });
+        continue;
+      }
       state.days[iso] = Object.assign({}, rec, { shifts: rotaShifts(state, d).map(shiftToStored), frozen: true });
     }
   }

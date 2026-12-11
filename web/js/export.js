@@ -140,7 +140,7 @@
     ['night', 'Night'], ['weekend', 'Weekend'], ['bh', 'Bank hol.'], ['additional', 'Additional'], ['overtime', 'Overtime'],
     ['sleepIns', 'Sleep-ins'], ['toil', 'TOIL'],
   ];
-  const n2 = x => Number(x).toFixed(2);
+  const n2 = x => { const s = Number(x).toFixed(2); return s.charAt(0) === '-' ? '\u2212' + s.slice(1) : s; };
   /* Cells are text, hours (numbers, shown to 2 places) or counts ({ count }). */
   const count = v => ({ count: v });
   const isNum = v => typeof v === 'number' || !!(v && typeof v === 'object' && 'count' in v);
@@ -560,7 +560,7 @@
     'BEGIN:STANDARD', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0000', 'TZNAME:GMT', 'DTSTART:19701025T020000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
     'END:VTIMEZONE'];
 
-  function icsText(s) { return String(s).replace(/[\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n'); }
+  function icsText(s) { return String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\r?\n/g, '\\n'); }
   /* Lines longer than 75 octets are folded, as the standard asks. */
   function fold(line) {
     const enc = new TextEncoder();
@@ -583,8 +583,10 @@
     const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Shift Hours//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
       'X-WR-CALNAME:' + icsText(opts.calName || 'Shifts'), 'X-WR-TIMEZONE:Europe/London'].concat(VTIMEZONE);
     let count = 0;
+    const slot = {};
     for (const sh of E.shiftsInRange(state, first, last)) {
       if (sh.kind === 'toil-taken') continue;
+      const n = slot[sh.day] = (slot[sh.day] || 0) + 1;
       const tpl = sh.templateId ? E.templateById(state, sh.templateId) : null;
       const name = sh.label || (tpl && tpl.name) || 'Shift';
       const kindText = { swap: 'swap', extra: 'extra', 'toil-earned': 'as TOIL' }[sh.kind];
@@ -592,7 +594,7 @@
       const desc = [E.kind(sh.kind).label].concat(sh.sleep && sh.sleep.length ? ['Sleep-in ' + sh.sleep.map(w => D.fmtTime(w.start) + '–' + D.fmtTime(w.end)).join(', ')] : [])
         .concat(opts.notes && rec && rec.note ? [rec.note] : []);
       L.push('BEGIN:VEVENT',
-        'UID:shift-' + stamp(sh.start) + '-' + stamp(sh.end) + '-' + sh.kind + '@shift-hours.app',
+        'UID:shift-' + D.isoDate(sh.day) + '-' + n + '@shift-hours.app',
         'DTSTAMP:' + now,
         'DTSTART;TZID=Europe/London:' + stamp(sh.start),
         'DTEND;TZID=Europe/London:' + stamp(sh.end),

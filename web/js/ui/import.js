@@ -45,8 +45,11 @@
     const imp = A.ui.imp, state = A.state;
     const res = I.reconcile(state, imp.events, state.settings.feedClasses);
     imp.res = res;
+    // Each difference has its own key (a day can have more than one).
+    const perDay = {};
+    for (const df of res.diffs) { const iso = D.isoDate(df.day); perDay[iso] = (perDay[iso] || 0) + 1; df.key = iso + '/' + perDay[iso]; }
     // With no repeating rota, imported shifts are the rota: preselect that.
-    if (!state.rota.start) for (const df of res.diffs) if (df.type === 'added' && !imp.choices[D.isoDate(df.day)]) imp.choices[D.isoDate(df.day)] = 'add-rota';
+    if (!state.rota.start) for (const df of res.diffs) if (df.type === 'added' && !imp.choices[df.key]) imp.choices[df.key] = 'add-rota';
     const added = res.diffs.filter(df => df.type === 'added').length;
     const range = res.from != null ? D.fmtDate(res.from) + ' to ' + D.fmtDate(res.to) : 'nothing';
     const names = res.names.map(n => '<label class="field inline"><span>' + esc(n.summary || '(no title)') + ' <small>×' + n.count + '</small></span>' +
@@ -57,8 +60,8 @@
       const mine = df.mine.length ? df.mine.map(A.describe).join('<br>') : 'Nothing';
       const feed = df.imported.length ? df.imported.map(s => A.timesText(s) + ' <span class="muted">' + esc(s.names.join(' + ')) + '</span>').join('<br>')
         : (df.leave ? 'Leave' : 'Nothing');
-      const choices = I.choicesFor(df).map(([v, l]) => '<label class="radio"><input type="radio" name="imp-' + iso + '" value="' + v +
-        '" data-ch="import-choice" data-iso="' + iso + '"' + (imp.choices[iso] === v ? ' checked' : '') + '><span>' + esc(l) + '</span></label>').join('');
+      const choices = I.choicesFor(df).map(([v, l]) => '<label class="radio"><input type="radio" name="imp-' + df.key + '" value="' + v +
+        '" data-ch="import-choice" data-key="' + df.key + '"' + (imp.choices[df.key] === v ? ' checked' : '') + '><span>' + esc(l) + '</span></label>').join('');
       const rec = state.days[iso];
       const note = iso in imp.notes ? imp.notes[iso] : (rec && rec.note) || '';
       return '<article class="diff"><h3>' + D.fmtDate(df.day, true) + '<small>' + esc(typeText(df)) + '</small></h3>' +
@@ -67,8 +70,9 @@
         '<label class="field"><span>Note (optional)</span><textarea rows="1" data-ch="import-note" data-iso="' + iso + '" placeholder="e.g. covered for a colleague">' +
         esc(note) + '</textarea></label></article>';
     }).join('');
-    const kept = res.kept.length ? '<details class="kept"><summary>Kept as they are: Quinyx still differs on ' + res.kept.length +
-      (res.kept.length > 1 ? ' days' : ' day') + '</summary><ul class="plain">' + res.kept.map(df => '<li>' + esc(I.describeDiff(df)) +
+    const keptDays = new Set(res.kept.map(df => df.day)).size;
+    const kept = res.kept.length ? '<details class="kept"><summary>Kept as they are: Quinyx still differs on ' + keptDays +
+      (keptDays > 1 ? ' days' : ' day') + '</summary><ul class="plain">' + res.kept.map(df => '<li>' + esc(I.describeDiff(df)) +
         ' <button class="link" data-act="import-reopen" data-iso="' + D.isoDate(df.day) + '">Decide again</button></li>').join('') + '</ul>' +
       '<div class="actions"><button class="btn small" data-act="import-share-kept">Share this list</button></div></details>' : '';
     const edge = res.edge ? '<p class="small muted">' + res.edge + (res.edge > 1 ? ' shifts' : ' shift') + ' at the edges of Quinyx\'s dates not compared (only partly shown).</p>' : '';
@@ -138,23 +142,20 @@
     },
     'open-ics': () => document.getElementById('ics-file').click(),
     'import-all-rota': () => {
-      for (const df of A.ui.imp.res.diffs) if (df.type === 'added') A.ui.imp.choices[D.isoDate(df.day)] = 'add-rota';
+      for (const df of A.ui.imp.res.diffs) if (df.type === 'added') A.ui.imp.choices[df.key] = 'add-rota';
       A.renderSheet();
     },
     'import-apply': () => {
       const imp = A.ui.imp;
       A.commitTyping();
-      const chosen = imp.res.diffs.filter(df => imp.choices[D.isoDate(df.day)]);
+      const chosen = imp.res.diffs.filter(df => imp.choices[df.key]);
       const notes = Object.keys(imp.notes);
       if (!chosen.length && !notes.length) { A.toast('Choose what to do for each day first.'); return; }
       A.undoable('Applied ' + chosen.length + (chosen.length === 1 ? ' change' : ' changes') + ' from Quinyx', () => {
-        // One group per day at most is decided at a time; a day's later groups come up next time.
-        const done = new Set();
+        // A day is settled (not asked about again) only once all its differences are decided.
         for (const df of chosen) {
-          const iso = D.isoDate(df.day);
-          if (done.has(iso)) continue;
-          done.add(iso);
-          I.applyDecision(A.state, df, imp.choices[iso]);
+          const sameDay = imp.res.diffs.filter(x => x.day === df.day);
+          I.applyDecision(A.state, df, imp.choices[df.key], { settle: sameDay.every(x => imp.choices[x.key]) });
         }
         for (const iso of notes) A.setNote(iso, imp.notes[iso]);
         imp.choices = {};
@@ -181,7 +182,7 @@
       A.save();
       A.renderSheet();
     },
-    'import-choice': el => { A.ui.imp.choices[el.dataset.iso] = el.value; },
+    'import-choice': el => { A.ui.imp.choices[el.dataset.key] = el.value; },
     'import-note': el => { A.ui.imp.notes[el.dataset.iso] = el.value.trim(); },
     // One picker for both: a backup is JSON, a calendar is iCalendar text.
     'ics-file': el => readFile(el, text => (/^\s*\{/.test(text) ? restoreBackup(text) : startImport(text))),

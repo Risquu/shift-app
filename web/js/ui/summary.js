@@ -46,8 +46,8 @@
         (A.enhOn() ? line('Night', t.night, '+' + r.night, s.nightStart + ' to ' + s.nightEnd) +
           line('Weekend', t.weekend, '+' + r.weekend, 'Saturday and Sunday') +
           line('Bank holiday', t.bh, '+' + r.bankHoliday) : '') +
-        line('Additional hours', t.additional, '×' + r.additional, 'up to ' + s.fullTimeHours + ' h a week') +
-        line('Overtime', t.overtime, '×' + r.overtime, 'over ' + s.fullTimeHours + ' h a week') +
+        line('Additional hours', t.additional, '×' + r.additional, 'up to ' + s.fullTimeHours + ' h a week, on average') +
+        line('Overtime', t.overtime, '×' + r.overtime, 'over ' + s.fullTimeHours + ' h a week, on average') +
         (t.sleepIns ? '<tr><th scope="row">Sleep-ins<small>' + hrs(t.sleep) + ' h asleep</small></th><td>' + t.sleepIns + '</td><td class="muted">each</td></tr>' : '') +
         '</tbody></table>' +
         '<div class="actions"><button class="link" data-act="payslip-open">Check against my payslip</button></div>';
@@ -96,7 +96,7 @@
     const shiftTable = rows.length ? '<section class="card"><h2>Shift by shift<small>hours in ' + D.monthName(ui.m) + '</small></h2>' +
       '<div class="scroll"><table class="shifts"><thead><tr><th>Date</th><th>Times</th><th>Type</th><th>Paid</th><th>Night</th>' +
       '<th>Wkend</th><th>BH</th><th>Extra</th></tr></thead><tbody>' +
-      rows.map(rw => '<tr data-act="day" data-d="' + rw.shift.day + '"><td>' + D.fmtDate(rw.shift.day) + '</td><td>' + A.timesText(rw.shift) +
+      rows.map(rw => '<tr data-act="day" data-d="' + rw.shift.day + '" tabindex="0"><td>' + D.fmtDate(rw.shift.day) + '</td><td>' + A.timesText(rw.shift) +
         (rw.outside ? ' <small>(part)</small>' : '') + '</td><td>' + E.kind(rw.shift.kind).short + '</td><td>' + hrs(rw.paid) +
         '</td><td>' + hrs(rw.night) + '</td><td>' + hrs(rw.weekend) + '</td><td>' + hrs(rw.bh) + '</td><td>' +
         hrs(rw.additional + rw.overtime) + '</td></tr>').join('') +
@@ -212,7 +212,7 @@
       '<button class="btn" data-act="cal-send" data-to="any">By app</button>' +
       '<button class="btn" data-act="cal-send" data-to="save">Save</button></div>' +
       '<p class="small muted">Google Calendar: import the file at calendar.google.com (Settings → Import and export); its phone app can\'t. ' +
-      'The file is a copy, so export again after a rota change.</p>' +
+      'The file is a copy: it won\'t follow later changes.</p>' +
       '<div class="actions"><button class="btn ghost" data-act="share-month">Back</button></div></div>';
   };
 

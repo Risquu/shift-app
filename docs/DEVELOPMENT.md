@@ -5,6 +5,7 @@
 These are the defaults; the rates, night hours, contract and pay day are settings.
 
 - Every hour of a shift is paid (no unpaid breaks). Rostered hours are covered by salary.
+- Clock changes are ignored, as payroll ignores them: a shift counts by its clock times, so a night is always 10 h (`dates.js` has no time zones).
 - Bonuses stack, per hour: night (20:00 to 06:00) +0.33, weekend (Saturday 00:00 to Monday 00:00) +0.5, bank holiday +1. A contract without enhancements (a setting) has none of these.
 - In the forecast, each line's rate is rounded to the penny before it is multiplied by the hours, as payroll does: on £16.0795 an hour, nights are paid at £5.31, so 132 h is £700.92 (checked against a real payslip, 11 Dec 2026).
 - Extra hours are judged over the rota cycle (6 weeks by default): on a contract under 37 hours, the first (37 − contract) × 6 extra hours are additional hours at 1×, and the rest is overtime at 1.5×. Bonuses still apply on top.
