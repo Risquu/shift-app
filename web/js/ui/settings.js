@@ -46,7 +46,7 @@
       '<div class="two">' + select('pension.type', 'Pension', [['none', 'None'], ['lgps', 'LGPS'], ['other', 'Other pension']]) +
       (pension.type === 'none' ? '' : num('pension.rate', pension.type === 'lgps' ? 'Your rate (%)' : 'Your contribution (%)',
         'min="0" max="100" step="0.1" placeholder="' + (pension.type === 'lgps' ? 'Worked out' : 'e.g. 5') + '"',
-        pension.type === 'lgps' ? 'Blank: worked out from your pay.' : '')) + '</div>' +
+        pension.type === 'lgps' ? 'Best typed from your payslip. Blank: worked out from your yearly pay.' : '')) + '</div>' +
       (pension.type === 'lgps' ? check('pension.fiftyFifty', '50/50 section') : '') +
       (pension.type === 'other' ? check('pension.qualifying', 'Only on pay above £520 a month') +
         check('pension.reliefAtSource', 'Taken after tax (relief at source)', '80% comes off your pay; the provider adds the tax relief.') : '') +

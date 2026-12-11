@@ -305,3 +305,9 @@ form:has(input[name="hasSleep"]:not(:checked)) .sleepfields { display: none; }
 .totals.slipcheck input.ps { width: 5.2em; }
 @media (max-width: 360px) { .totals th, .totals td { padding: 8px 3px; } .totals th[scope="row"] small { font-size: 0.75rem; } }
 .shifts tbody tr:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* 0.4.6: bigger tap targets */
+.btn.small { min-height: 40px; }
+.link { position: relative; }
+.link::after { content: ""; position: absolute; inset: -10px -6px; }
+.row-actions { gap: 8px; }

@@ -17,7 +17,7 @@ These are the defaults; the rates, night hours, contract and pay day are setting
 
 ## Deductions
 
-`web/js/deductions.js` turns gross pay into take-home: income tax (rest of UK, and Scottish codes), Class 1 National Insurance, student and postgraduate loans, LGPS or another pension, and the user's own deductions. It works month by month, as an M1 tax code would, so a cumulative payslip can differ slightly.
+`web/js/deductions.js` turns gross pay into take-home: income tax (rest of UK, and Scottish codes), Class 1 National Insurance, student and postgraduate loans, LGPS or another pension, and the user's own deductions. It works month by month, as an M1 tax code would, so a cumulative payslip can differ slightly. Unless the user types their LGPS rate, the band comes from yearly pensionable pay (salary plus the last 12 months' enhancements, extra hours and sleep-ins), as employers set it for the year, not from one month's pay.
 
 The figures live in a table per tax year, with their sources in the file's header. **Add the next year's entry before each April**, from GOV.UK's "Rates and thresholds for employers" and the LGPS bands at lgpsmember.org. Until then the app uses the latest year it has and says so on the forecast.
 

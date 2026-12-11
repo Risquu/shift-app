@@ -106,7 +106,11 @@
   }
 
   /* Everything from gross pay to take-home on one pay day. */
-  function compute(settings, gross, payday) {
+  /* opts.lgpsAnnual: the yearly pensionable pay to choose the LGPS band from.
+   * Employers set the band from yearly pay (salary plus an estimate of regular
+   * extras) and keep it for the year, so one busy month doesn't move it.
+   * Without it, the month's pay times 12. */
+  function compute(settings, gross, payday, opts) {
     const yr = yearFor(payday), year = yr.y;
     const lines = [];
     const custom = (settings.deductions || []).filter(x => Number(x.amount) > 0);
@@ -119,10 +123,13 @@
     const p = settings.pension || {};
     if (p.type === 'lgps') {
       const auto = !(Number(p.rate) > 0);
-      let rate = auto ? lgpsBand(pay * 12, year) : Number(p.rate) / 100;
+      const yearly = opts && opts.lgpsAnnual > 0;
+      let rate = auto ? lgpsBand(yearly ? opts.lgpsAnnual : pay * 12, year) : Number(p.rate) / 100;
       if (p.fiftyFifty) rate /= 2;
       pensionBefore = pennies(pay * rate);
-      lines.push({ key: 'pension', label: 'LGPS pension', note: (Math.round(rate * 1000) / 10) + '%' + (auto ? ', band worked out from this pay' : '') + (p.fiftyFifty ? ', 50/50 section' : ''), amount: -pensionBefore });
+      lines.push({ key: 'pension', label: 'LGPS pension', note: (Math.round(rate * 1000) / 10) + '%' +
+        (auto ? (yearly ? ', band from about £' + Math.round(opts.lgpsAnnual).toLocaleString('en-GB') + ' a year' : ', band from this pay') : '') +
+        (p.fiftyFifty ? ', 50/50 section' : ''), amount: -pensionBefore });
     } else if (p.type === 'other' && Number(p.rate) > 0) {
       const base = p.qualifying ? Math.max(0, Math.min(pay, year.qualifying.upper) - year.qualifying.lower) : pay;
       const contribution = base * Number(p.rate) / 100;

@@ -633,6 +633,20 @@
     eq([t.night, t.weekend, t.bh, t.additional], [0, 0, 0, h(10)]);
   });
 
+  test('LGPS band from yearly pay: one busy month doesn\'t move it', () => {
+    const s = nights(0);
+    Object.assign(s.settings, { payBasis: 'prorata', payAmount: 29345.13, pension: { type: 'lgps' } });
+    const before = E.payForecast(s, 2027, 2).deductions.lines.find(l => l.key === 'pension').note;
+    // Three extra nights in February.
+    for (const d of ['2027-02-04', '2027-02-05', '2027-02-06']) if (!E.rotaShifts(s, D.parseDate(d)).length) setDay(s, d, [shift(d + 'T21:45', D.isoDate(D.parseDate(d) + 1) + 'T07:45', 'extra')]);
+    const after = E.payForecast(s, 2027, 2);
+    const yearly = E.yearlyPay(s, 2027, 2, E.payFigures(s));
+    eq(after.deductions.lines.find(l => l.key === 'pension').note.split(',')[0], before.split(',')[0], 'same band');
+    if (!(yearly > 29345.13)) throw new Error('extras count towards the band');
+    const band = SA.deductions.lgpsBand(yearly, SA.deductions.YEARS[0]);
+    if (!after.deductions.lines.find(l => l.key === 'pension').note.startsWith(Math.round(band * 1000) / 10 + '%, band from about')) throw new Error('band from the yearly figure');
+  });
+
   /* ---- Deductions (2026/27, worked by hand) ------------------------------ */
 
   const X = SA.deductions;

@@ -481,9 +481,25 @@
     const day = payday(state, next.y, next.m);
     return {
       y, m, rate, pay, payday: day, lines, salary, total,
-      deductions: SA.deductions ? SA.deductions.compute(s, total, day) : null,
+      deductions: SA.deductions ? SA.deductions.compute(s, total, day, { lgpsAnnual: yearlyPay(state, y, m, pay) }) : null,
       sleepInsMissing: !!(t.sleepIns && !(Number(s.sleepInPay) > 0)),
     };
+  }
+
+  /* Yearly pay for the LGPS band: the salary plus the last 12 months' extras
+   * (enhancements, extra hours, sleep-ins) up to month (y, m). */
+  function yearlyPay(state, y, m, pay) {
+    const s = state.settings, r = s.rates, rate = pay.hourly;
+    let extras = 0;
+    for (let i = 0; i < 12; i++) {
+      const mm = D.addMonths(y, m, -i);
+      const t = monthSummary(state, mm.y, mm.m).totals;
+      for (const [min, mult] of [[t.night, r.night], [t.weekend, r.weekend], [t.bh, r.bankHoliday], [t.additional, r.additional], [t.overtime, r.overtime]]) {
+        extras += min / 60 * unitRate(rate, mult);
+      }
+      if (Number(s.sleepInPay) > 0) extras += s.sleepInBasis === 'hour' ? t.sleep / 60 * Number(s.sleepInPay) : t.sleepIns * Number(s.sleepInPay);
+    }
+    return pay.annual + extras;
   }
 
   /* The month whose hours the next pay day pays for. */
@@ -543,6 +559,6 @@
     baseShifts, setDayShifts, resetDay, dayBalance, unfreezeFrom,
     shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
     describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
-    payFigures, hourlyRate, unitRate, payday, payForecast, nextPayMonth,
+    payFigures, hourlyRate, unitRate, yearlyPay, payday, payForecast, nextPayMonth,
   };
 })(window.SA = window.SA || {});
