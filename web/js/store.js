@@ -35,7 +35,7 @@
         sleepInBasis: 'night', // 'night': sleepInPay for each sleep-in; 'hour': sleepInPay for each hour asleep
         payDay: 26,
         showPay: true, // enhancements (and the Summary tab); off: a rota calendar and TOIL tracker
-        showForecast: true, // with showPay: the pay forecast and deductions; off: enhancements only
+        enhancements: true, // night, weekend and bank-holiday rates; off for contracts without them
         share: { style: 'full', format: 'pdf', parts: null }, // the share sheet's last choices
         theme: 'system',
         feedUrl: '',
@@ -88,6 +88,7 @@
     // weekend Christmas, Boxing Day or New Year as well as the substitute day.
     // The rota shows only the substitute, so 0.4.0 moves everyone to that.
     if (!(s.schema >= 2)) out.settings.bhActualWeekendDay = false;
+    delete out.settings.showForecast; // a 0.4.0-0.4.2 test setting, replaced by enhancements
     out.schema = SCHEMA;
     return out;
   }

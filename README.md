@@ -73,7 +73,9 @@ Open **Summary** for the month. It lists the hours for each enhancement, ready t
   Hours only, never pay; notes only if you tick them.
 - **Shifts to your calendar:** Share → Add my shifts to a calendar app makes a calendar file of your shifts between two dates. Samsung Calendar, Outlook and Apple Calendar open it; for Google Calendar, import it on calendar.google.com (Settings, Import and export), since Google's phone app can't import files.
 
-Only want the hours? In **Settings → Pay and enhancements**, choose **Enhancements only**: you get the hours to check your payslip without entering any pay details.
+Only want the hours? Just leave your pay out of Settings.
+
+**No night, weekend or bank-holiday rates on your contract?** In **Settings → Pay and enhancements**, choose **Pay without enhancements**: the app leaves those lines out and still works out extra hours and your pay.
 
 To see your next take-home pay, fill in **Settings**:
 - **Pay:** your hourly rate, the salary for your hours, or the full-time salary.

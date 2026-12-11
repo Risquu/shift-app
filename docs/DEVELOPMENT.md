@@ -5,7 +5,8 @@
 These are the defaults; the rates, night hours, contract and pay day are settings.
 
 - Every hour of a shift is paid (no unpaid breaks). Rostered hours are covered by salary.
-- Bonuses stack, per hour: night (20:00 to 06:00) +0.33, weekend (Saturday 00:00 to Monday 00:00) +0.5, bank holiday +1.
+- Bonuses stack, per hour: night (20:00 to 06:00) +0.33, weekend (Saturday 00:00 to Monday 00:00) +0.5, bank holiday +1. A contract without enhancements (a setting) has none of these.
+- In the forecast, each line's rate is rounded to the penny before it is multiplied by the hours, as payroll does: on £16.0795 an hour, nights are paid at £5.31, so 132 h is £700.92 (checked against a real payslip, 11 Dec 2026).
 - Extra hours are judged over the rota cycle (6 weeks by default): on a contract under 37 hours, the first (37 − contract) × 6 extra hours are additional hours at 1×, and the rest is overtime at 1.5×. Bonuses still apply on top.
 - Hours belong to the month they're worked in, so a night shift on the 31st is split at midnight. A month's enhancements are paid on the 26th of the next month, or the last working day before it.
 - Bank holidays for England and Wales are worked out each year. When Christmas, Boxing Day or New Year's Day falls at a weekend, only the substitute weekday pays the bank-holiday rate; the weekend day pays the weekend rate (the rota showed this for Boxing Day 2026). A setting pays both. Data from before 0.4.0 (schema 1) is moved to the new default once.

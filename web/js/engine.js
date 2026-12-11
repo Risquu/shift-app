@@ -197,7 +197,10 @@
     return ns > ne ? (t => t >= ns || t < ne) : (t => t >= ns && t < ne);
   }
 
+  /* Cut a shift into pieces. On a contract without enhancements
+   * (settings.enhancements false) no piece is night, weekend or bank holiday. */
   function pieces(shift, settings, isBH) {
+    const enh = settings.enhancements !== false;
     const ns = D.parseTime(settings.nightStart), ne = D.parseTime(settings.nightEnd);
     const night = nightTest(settings);
     const cuts = new Set([shift.start, shift.end]);
@@ -217,9 +220,9 @@
       const day = D.dayOf(a);
       out.push({
         start: a, end: b, minutes: b - a, day,
-        night: night(a - day * DAY),
-        weekend: D.weekday(day) >= 5,
-        bh: isBH(day),
+        night: enh && night(a - day * DAY),
+        weekend: enh && D.weekday(day) >= 5,
+        bh: enh && isBH(day),
         sleep: (shift.sleep || []).some(w => a >= w.start && b <= w.end),
       });
     }
@@ -417,6 +420,12 @@
     return { hourly, annual, monthly: Math.round(annual / 12 * 100) / 100 };
   }
 
+  /* An enhancement or extra-hours rate per hour, in pounds to the penny, as
+   * payslips use it (half a penny rounds up). */
+  function unitRate(hourly, mult) {
+    return Math.round(hourly * mult * 100 + 1e-7) / 100;
+  }
+
   function hourlyRate(state) {
     const f = payFigures(state);
     return f ? f.hourly : null;
@@ -444,8 +453,12 @@
     const lines = [];
     const salary = pay.monthly;
     lines.push({ key: 'salary', label: 'Salary for ' + D.monthName(next.m), amount: salary });
+    // Payroll pays hours at a rate rounded to the penny first: 0.33 of £16.0795
+    // is paid at £5.31 an hour, so 132 h come to £700.92, not £700.42.
     const add = (key, label, minutes, mult) => {
-      if (minutes) lines.push({ key, label, hours: minutes / 60, mult, amount: money(minutes / 60 * rate * mult) });
+      if (!minutes) return;
+      const unit = unitRate(rate, mult);
+      lines.push({ key, label, hours: minutes / 60, mult, unit, amount: money(minutes / 60 * unit) });
     };
     add('night', 'Night', t.night, r.night);
     add('weekend', 'Weekend', t.weekend, r.weekend);
@@ -526,6 +539,6 @@
     baseShifts, setDayShifts, resetDay, dayBalance, unfreezeFrom,
     shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
     describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
-    payFigures, hourlyRate, payday, payForecast, nextPayMonth,
+    payFigures, hourlyRate, unitRate, payday, payForecast, nextPayMonth,
   };
 })(window.SA = window.SA || {});

@@ -348,20 +348,22 @@
     ok($('[data-act="view"][data-v="summary"]'), 'back');
   });
 
-  test('enhancements only: Summary and rates, but no pay, forecast or deductions', () => {
+  test('pay without enhancements: a forecast, but no night, weekend or bank-holiday lines', () => {
     view('settings');
-    change('select[data-ch="pay-mode"]', 'hours');
+    change('select[data-ch="pay-mode"]', 'basic');
     const txt = $('.settings').textContent;
-    ok(!txt.includes('Deductions') && !txt.includes('Tax code'), 'no deductions');
-    ok(txt.includes('Night hours from') && txt.includes('Pay day'), 'rates and pay day stay');
+    ok(txt.includes('Tax code') && txt.includes('Overtime (×)'), 'pay, deductions and extra-hours rates');
+    ok(!txt.includes('Night hours from') && !txt.includes('Night (+)'), 'no enhancement rates');
     view('calendar');
-    ok(!$('main').textContent.includes('take-home'), 'no next pay card');
+    eq($$('.tile .l').map(x => x.textContent), ['Hours worked', 'Additional', 'Overtime', 'TOIL balance']);
+    ok($('main').textContent.includes('take-home'), 'next pay card stays');
     view('summary');
-    ok(!$('main').textContent.includes('pay forecast'), 'no forecast');
-    ok($('main').textContent.includes('Night'), 'enhancements still shown');
+    ok($('main').textContent.includes('pay forecast'), 'forecast');
+    ok(!$$('table.totals th').some(th => /^(Night|Weekend|Bank holiday)/.test(th.textContent)), 'no enhancement lines');
+    ok(!A.monthText(2026, 12).includes('Night'), 'none in the shared text');
     view('settings');
     change('select[data-ch="pay-mode"]', 'full');
-    eq([A.state.settings.showPay, A.state.settings.showForecast], [true, true]);
+    eq([A.state.settings.showPay, A.state.settings.enhancements], [true, true]);
   });
 
   test('restoring a backup asks first, and can be undone', () => {

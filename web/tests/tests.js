@@ -567,10 +567,27 @@
     s.settings.payBasis = 'prorata'; s.settings.payAmount = 25000;
     setDay(s, '2026-08-30', [shift('2026-08-30T21:45', '2026-08-31T07:45')]);
     const f = E.payForecast(s, 2026, 8);
-    eq(f.lines.map(l => [l.key, l.amount]),
-      [['salary', 2083.33], ['night', 37.29], ['weekend', 15.41], ['bh', 106.16]]);
-    eq(f.total, 2242.19, 'total before tax');
+    // £13.69863 an hour; each rate is rounded to the penny before the hours:
+    // night 8.25 h x £4.52, weekend 2.25 h x £6.85, bank holiday 7.75 h x £13.70.
+    eq(f.lines.map(l => [l.key, l.unit, l.amount]),
+      [['salary', undefined, 2083.33], ['night', 4.52, 37.29], ['weekend', 6.85, 15.41], ['bh', 13.7, 106.18]]);
+    eq(f.total, 2242.21, 'total before tax');
     eq(D.isoDate(f.payday), '2026-09-25', 'a Friday');
+  });
+
+  test('a payslip from 11 Dec 2026: 132 h of nights on £29,345.13 for 35 h pay £700.92', () => {
+    const hourly = 29345.13 / (365 / 7) / 35; // £16.0795
+    eq(E.unitRate(hourly, 0.33), 5.31, 'night rate to the penny');
+    eq(Math.round(132 * E.unitRate(hourly, 0.33) * 100) / 100, 700.92);
+    eq([E.unitRate(hourly, 0.5), E.unitRate(hourly, 1), E.unitRate(hourly, 1.5)], [8.04, 16.08, 24.12]);
+  });
+
+  test('a contract without enhancements: no night, weekend or bank-holiday hours, extra hours still count', () => {
+    const s = nights(0);
+    s.settings.enhancements = false;
+    setDay(s, '2027-01-07', [shift('2027-01-07T21:45', '2027-01-08T07:45', 'extra')]);
+    const t = E.monthSummary(s, 2027, 1).totals;
+    eq([t.night, t.weekend, t.bh, t.additional], [0, 0, 0, h(10)]);
   });
 
   /* ---- Deductions (2026/27, worked by hand) ------------------------------ */
@@ -630,7 +647,7 @@
     const s = blank();
     s.settings.payBasis = 'prorata'; s.settings.payAmount = 25000;
     setDay(s, '2026-08-30', [shift('2026-08-30T21:45', '2026-08-31T07:45')]);
-    eq(E.payForecast(s, 2026, 8).deductions.net, 1908.05);
+    eq(E.payForecast(s, 2026, 8).deductions.net, 1908.07);
     eq(X.yearFor(D.parseDate('2027-04-26')).stale, true);
     eq(X.yearFor(D.parseDate('2027-03-26')).stale, false);
   });

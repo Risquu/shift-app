@@ -6,9 +6,12 @@
   const A = SA.app, D = SA.dates, E = SA.engine, P = SA.platform, X = SA.exporter;
   const esc = A.esc, hrs = A.hrs, money = A.money;
 
-  /* Payslip lines the app can check: hours, except sleep-ins (a count). */
-  const LINES = [['night', 'Night'], ['weekend', 'Weekend'], ['bh', 'Bank holiday'],
+  /* Payslip lines the app can check: hours, except sleep-ins (a count).
+   * Without enhancements, only the extra hours and sleep-ins. */
+  const ALL_LINES = [['night', 'Night'], ['weekend', 'Weekend'], ['bh', 'Bank holiday'],
     ['additional', 'Additional hours'], ['overtime', 'Overtime'], ['sleepIns', 'Sleep-ins']];
+  const ENH = ['night', 'weekend', 'bh'];
+  const lines = () => ALL_LINES.filter(([k]) => A.enhOn() || !ENH.includes(k));
   const monthKey = (y, m) => y + '-' + D.pad(m);
   const two = x => Math.round(x * 100) / 100;
   const appValue = (t, k) => (k === 'sleepIns' ? t.sleepIns : two(t[k] / 60));
@@ -17,7 +20,7 @@
   /* Lines entered from the payslip, with the difference (payslip minus app). */
   function compare(t, slip) {
     if (!slip) return [];
-    return LINES.filter(([k]) => slip[k] != null).map(([k, label]) => {
+    return lines().filter(([k]) => slip[k] != null).map(([k, label]) => {
       const app = appValue(t, k), paid = Number(slip[k]);
       return { key: k, label, app, paid, diff: two(paid - app) };
     });
@@ -41,17 +44,17 @@
         '</th><td>' + hrs(min) + '</td><td class="muted">' + rate + '</td></tr>';
       table = '<table class="totals"><thead><tr><th></th><th>Hours</th><th>Rate</th></tr></thead><tbody>' +
         line('Hours paid', t.paid, '', t.extra ? 'including ' + hrs(t.extra) + ' extra' : '') +
-        line('Night', t.night, '+' + r.night, s.nightStart + ' to ' + s.nightEnd) +
-        line('Weekend', t.weekend, '+' + r.weekend, 'Saturday and Sunday') +
-        line('Bank holiday', t.bh, '+' + r.bankHoliday) +
+        (A.enhOn() ? line('Night', t.night, '+' + r.night, s.nightStart + ' to ' + s.nightEnd) +
+          line('Weekend', t.weekend, '+' + r.weekend, 'Saturday and Sunday') +
+          line('Bank holiday', t.bh, '+' + r.bankHoliday) : '') +
         line('Additional hours', t.additional, '×' + r.additional, 'extra hours up to ' + s.fullTimeHours + ' a week, averaged over ' + weeks + ' weeks') +
         line('Overtime', t.overtime, '×' + r.overtime, 'over ' + s.fullTimeHours + ' a week, averaged over ' + weeks + ' weeks') +
-        '<tr><th scope="row">Sleep-ins<small>' + hrs(t.sleep) + ' h asleep</small></th><td>' + t.sleepIns + '</td><td class="muted">each</td></tr>' +
+        (t.sleepIns ? '<tr><th scope="row">Sleep-ins<small>' + hrs(t.sleep) + ' h asleep</small></th><td>' + t.sleepIns + '</td><td class="muted">each</td></tr>' : '') +
         '</tbody></table>' +
         '<div class="actions"><button class="link" data-act="payslip-open">Check against my payslip</button></div>';
     } else {
       const results = compare(t, slip);
-      const rows = LINES.map(([k, label]) => {
+      const rows = lines().map(([k, label]) => {
         const app = appValue(t, k);
         const c = results.find(x => x.key === k);
         const status = !c ? '' : (differs(c) ? '<span class="ps-diff">' + (c.diff > 0 ? '+' : '−') + shown(k, Math.abs(c.diff)) + '</span>'
@@ -70,8 +73,8 @@
         (slip ? '<button class="link" data-act="payslip-clear" data-month="' + key + '">Clear what I typed</button>' : '') + '</div>';
     }
 
-    const f = A.moneyOn() ? E.payForecast(state, ui.y, ui.m, sum) : null;
-    const pay = !A.moneyOn() ? '' : f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
+    const f = E.payForecast(state, ui.y, ui.m, sum);
+    const pay = f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
       '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
 
     const other = row => {
@@ -122,7 +125,7 @@
     const row = (label, note, amount, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th scope="row">' + label +
       (note ? '<small>' + note + '</small>' : '') + '</th><td>' + (amount < 0 ? '−' + money(-amount) : money(amount)) + '</td></tr>';
     const gross = f.lines.map(l => row(l.label,
-      l.hours != null ? A.shortH(l.hours * 60) + ' h × ' + money(f.rate) + ' × ' + l.mult
+      l.hours != null ? A.shortH(l.hours * 60) + ' h × ' + money(l.unit) + (l.mult !== 1 ? ' (' + l.mult + ' × ' + money(f.rate) + ')' : '')
         : l.count != null ? l.count + ' × ' + money(l.each)
           : l.sleepHours != null ? A.shortH(l.sleepHours * 60) + ' h asleep × ' + money(l.each) : '',
       l.amount)).join('');

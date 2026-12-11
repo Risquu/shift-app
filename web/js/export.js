@@ -115,7 +115,7 @@
     for (const r of rows) { if (seen.has(r.day)) r.note = ''; seen.add(r.day); }
     const total = k => Math.round(rows.reduce((a, r) => a + r[k], 0) * 100) / 100;
     return {
-      name: (s.name || '').trim(), y, m, month: D.monthName(m) + ' ' + y,
+      name: (s.name || '').trim(), y, m, month: D.monthName(m) + ' ' + y, enh: s.enhancements !== false,
       payslip: D.monthName(payMonth.m) + ' ' + payMonth.y, payday: D.fmtDate(sum.payday, true),
       nightHours: s.nightStart + ' to ' + s.nightEnd,
       totals: {
@@ -133,6 +133,7 @@
     };
   }
 
+  const ENH_KEYS = ['night', 'weekend', 'bh'];
   const LINE_LABELS = [['night', 'Night'], ['weekend', 'Weekend'], ['bh', 'Bank holiday'], ['additional', 'Additional hours'], ['overtime', 'Overtime']];
   const COLS = [
     ['date', 'Date'], ['shift', 'Shift'], ['start', 'Start'], ['end', 'End'], ['type', 'Type'], ['paid', 'Hours'],
@@ -153,12 +154,12 @@
     const out = [];
     const add = (kind, cells) => out.push({ kind, cells });
     add('title', ['Timesheet: ' + ts.month + (ts.name ? ', ' + ts.name : '')]);
-    add('text', ['On the ' + ts.payslip + ' payslip (paid ' + ts.payday + '). Night hours ' + ts.nightHours + '.']);
+    add('text', ['On the ' + ts.payslip + ' payslip (paid ' + ts.payday + ').' + (ts.enh ? ' Night hours ' + ts.nightHours + '.' : '')]);
     if (parts.totals) {
       add('gap', []);
       add('head', ['Payslip line', 'Hours']);
       add('row', ['Hours worked (paid)', ts.totals.paid]);
-      for (const [k, l] of LINE_LABELS) add('row', [l, ts.totals[k]]);
+      for (const [k, l] of LINE_LABELS) if (ts.enh || !ENH_KEYS.includes(k)) add('row', [l, ts.totals[k]]);
       add('row', ['Sleep-ins (count)', count(ts.totals.sleepIns)]);
     }
     if (parts.payslip && ts.payslipDiffs.length) {
@@ -180,11 +181,10 @@
     }
     if (parts.shifts && ts.rows.length) {
       add('gap', []);
-      const cols = COLS.concat(parts.notes ? [['note', 'Note']] : []);
+      const cols = COLS.filter(([k]) => ts.enh || !ENH_KEYS.includes(k)).concat(parts.notes ? [['note', 'Note']] : []);
       add('head', cols.map(c => c[1]));
       for (const r of ts.rows) add('row', cols.map(([k]) => (k === 'date' && r.part ? r.date + ' (part)' : k === 'sleepIns' ? count(r[k]) : r[k])));
-      add('total', ['Total', '', '', '', '', ts.rowTotals.paid, ts.rowTotals.night, ts.rowTotals.weekend, ts.rowTotals.bh,
-        ts.rowTotals.additional, ts.rowTotals.overtime, count(ts.rowTotals.sleepIns), ts.rowTotals.toil].concat(parts.notes ? [''] : []));
+      add('total', cols.map(([k], i) => (i === 0 ? 'Total' : k === 'sleepIns' ? count(ts.rowTotals[k]) : k in ts.rowTotals ? ts.rowTotals[k] : '')));
       if (ts.rows.some(r => r.part)) add('text', ['(part): a shift across the month end; only this month\'s hours are counted.']);
     }
     add('gap', []);
@@ -358,14 +358,16 @@
     if (short) {
       L.push(ts.month + ' hours' + (ts.name ? ', ' + ts.name : ''));
       if (parts.totals) {
-        L.push('Worked ' + n2(t.paid) + (t.extra ? ' (' + n2(t.extra) + ' extra)' : '') + ' · N ' + n2(t.night) + ' · W ' + n2(t.weekend) +
-          ' · BH ' + n2(t.bh) + ' · Add ' + n2(t.additional) + ' · OT ' + n2(t.overtime) + (t.sleepIns ? ' · Sleep-ins ' + t.sleepIns : ''));
+        L.push('Worked ' + n2(t.paid) + (t.extra ? ' (' + n2(t.extra) + ' extra)' : '') +
+          (ts.enh ? ' · N ' + n2(t.night) + ' · W ' + n2(t.weekend) + ' · BH ' + n2(t.bh) : '') +
+          ' · Add ' + n2(t.additional) + ' · OT ' + n2(t.overtime) + (t.sleepIns ? ' · Sleep-ins ' + t.sleepIns : ''));
       }
     } else {
       L.push(ts.month + ' hours' + (ts.name ? ', ' + ts.name : '') + ' (on the ' + ts.payslip + ' payslip)');
       if (parts.totals) {
-        L.push('Worked ' + n2(t.paid) + (t.extra ? ' (' + n2(t.extra) + ' extra)' : '') + ' · Night ' + n2(t.night) + ' · Weekend ' + n2(t.weekend) +
-          ' · Bank hol. ' + n2(t.bh) + ' · Additional ' + n2(t.additional) + ' · Overtime ' + n2(t.overtime) + (t.sleepIns ? ' · Sleep-ins ' + t.sleepIns : ''));
+        L.push('Worked ' + n2(t.paid) + (t.extra ? ' (' + n2(t.extra) + ' extra)' : '') +
+          (ts.enh ? ' · Night ' + n2(t.night) + ' · Weekend ' + n2(t.weekend) + ' · Bank hol. ' + n2(t.bh) : '') +
+          ' · Additional ' + n2(t.additional) + ' · Overtime ' + n2(t.overtime) + (t.sleepIns ? ' · Sleep-ins ' + t.sleepIns : ''));
       }
     }
     if (parts.payslip && ts.payslipDiffs.length) {
@@ -399,10 +401,11 @@
             (bits.length ? ' (' + bits.join(', ') + ')' : '') + note);
         }
       }
-      if (short) L.push('N night, W weekend, BH bank holiday, Add additional, OT overtime' + (ts.rows.some(r => r.part) ? '; part: across the month end' : ''));
+      const key = (ts.enh ? 'N night, W weekend, BH bank holiday, ' : '') + 'Add additional, OT overtime';
+      if (short) L.push(key + (ts.rows.some(r => r.part) ? '; part: across the month end' : ''));
       else {
         if (ts.rows.some(r => r.part)) L.push('(part): across the month end; this month\'s hours only.');
-        L.push('Key: N night, W weekend, BH bank holiday, Add additional, OT overtime. Hours are decimal.');
+        L.push('Key: ' + key + '. Hours are decimal.');
       }
     }
     return L.join('\n');

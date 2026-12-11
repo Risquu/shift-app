@@ -88,8 +88,12 @@
     return weekdayName(day, true) + ' ' + t.d + ' ' + monthName(t.m).slice(0, 3);
   }
 
-  /* Minutes as hours to two decimal places, as payslips show them. */
-  function fmtHours(min) { return (Math.round(min / 60 * 100) / 100).toFixed(2); }
+  /* Minutes as hours to two decimal places, as payslips show them, with a
+   * true minus sign for negatives (a TOIL balance in the red). */
+  function fmtHours(min) {
+    const s = (Math.round(min / 60 * 100) / 100).toFixed(2);
+    return s.charAt(0) === '-' ? '\u2212' + s.slice(1) : s;
+  }
 
   SA.dates = {
     DAY, pad, mod, dayFromYMD, ymd, parseDate, isoDate, weekday, parseTime, fmtTime,

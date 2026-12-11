@@ -63,14 +63,16 @@
   }
 
   /* Enhancement rates and night hours: whenever enhancements are worked out. */
-  function rates(s) {
+  function rates(s, enh) {
+    const extra = num('rates.additional', 'Additional hours (×)', 'min="0" step="0.01"') + num('rates.overtime', 'Overtime (×)', 'min="0" step="0.01"');
+    if (!enh) return '<section><h2>Rates</h2><div class="rates">' + extra + '</div></section>';
     return '<section><h2>Rates</h2><div class="rates">' +
       num('rates.night', 'Night (+)', 'min="0" step="0.01"') + num('rates.weekend', 'Weekend (+)', 'min="0" step="0.01"') +
-      num('rates.bankHoliday', 'Bank holiday (+)', 'min="0" step="0.01"') + num('rates.additional', 'Additional hours (×)', 'min="0" step="0.01"') +
-      num('rates.overtime', 'Overtime (×)', 'min="0" step="0.01"') + '</div>' +
+      num('rates.bankHoliday', 'Bank holiday (+)', 'min="0" step="0.01"') + extra + '</div>' +
       '<div class="two"><label class="field"><span>Night hours from</span><input type="time" data-ch="set" data-k="nightStart" value="' + s.nightStart + '"></label>' +
       '<label class="field"><span>to</span><input type="time" data-ch="set" data-k="nightEnd" value="' + s.nightEnd + '"></label></div>' +
-      '<p class="small muted">Weekends run from Saturday 00:00 to Monday 00:00. Bonuses add up: a Saturday night hour earns night and weekend.</p></section>';
+      '<p class="small muted">Weekends run from Saturday 00:00 to Monday 00:00. Bonuses add up: a Saturday night hour earns night and weekend. ' +
+      'Each rate is rounded to the penny an hour, as payslips do.</p></section>';
   }
 
   A.VIEWS.settings = function () {
@@ -82,27 +84,27 @@
     const removed = (s.removedBankHolidays || []).map(iso => '<span class="tag">' + D.fmtDate(D.parseDate(iso)) +
       ' <button class="link" data-act="bh-restore" data-iso="' + iso + '">restore</button></span>').join(' ');
     const sync = s.lastSync ? 'Last checked ' + new Date(s.lastSync).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) + '.' : '';
-    const pay = A.payOn(), moneyOn = A.moneyOn();
-    const mode = !pay ? 'off' : (moneyOn ? 'full' : 'hours');
-    const MODES = [['full', 'Enhancements and a pay forecast'], ['hours', 'Enhancements only (no pay or deductions)'], ['off', 'Nothing: a rota calendar and TOIL tracker']];
+    const pay = A.payOn(), enh = A.enhOn();
+    const mode = !pay ? 'off' : (enh ? 'full' : 'basic');
+    const MODES = [['full', 'Enhancements and pay'], ['basic', 'Pay without enhancements'], ['off', 'Nothing: a rota calendar and TOIL tracker']];
     return A.topbar('Settings') + '<main class="settings">' +
       '<section><h2>Pay and enhancements</h2><label class="field"><span>Work out</span><select data-ch="pay-mode">' +
       MODES.map(([v, l]) => '<option value="' + v + '"' + (v === mode ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-      '<small>' + { full: 'Hours for each payslip line, and what the pay day should bring after tax and deductions.',
-        hours: 'Hours for each payslip line to check your payslip, without entering any pay details.',
-        off: 'No enhancements or Summary: shifts and TOIL only.' }[mode] + '</small></label></section>' +
+      '<small>' + { full: 'Night, weekend and bank-holiday hours, extra hours, and (once you add your pay) what the pay day should bring. Leave the pay out if you only want the hours.',
+        basic: 'For contracts without night, weekend or bank-holiday rates: extra hours, and (once you add your pay) what the pay day should bring.',
+        off: 'No hours or pay: shifts and TOIL only.' }[mode] + '</small></label></section>' +
 
       '<section><h2>Contract</h2><div class="two">' +
       num('contractHours', 'Contracted hours a week', 'min="1" max="60" step="0.5"') +
       (pay ? num('fullTimeHours', 'Overtime starts above (hours a week)', 'min="1" max="60" step="0.5"') : '') + '</div>' +
       (pay ? '<p class="small muted">Extra hours up to the overtime line count as additional hours; both are averaged over the rota cycle.</p>' +
-        '<div class="two">' + num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday. Says which payslip a month\'s hours are on.') + '</div>' : '') + '</section>' +
+        num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1" class="short"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday. Says which payslip a month\'s hours are on.') : '') + '</section>' +
 
-      (moneyOn ? payAndDeductions(s) : '') + (pay ? rates(s) : '') +
+      (pay ? payAndDeductions(s) + rates(s, enh) : '') +
 
       '<section><h2>Bank holidays</h2><p class="small muted">England and Wales, worked out by the app. Add one-offs such as a coronation by hand.</p>' +
-      check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday',
-        'Off unless your employer pays both. Off, the weekend day pays the weekend rate and the weekday after it the bank-holiday rate.') +
+      (enh ? check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday',
+        'Off unless your employer pays both. Off, the weekend day pays the weekend rate and the weekday after it the bank-holiday rate.') : '') +
       '<h3>The next 12 months</h3>' + (bhList || '<p class="muted">None.</p>') +
       (removed ? '<p class="small">Removed: ' + removed + '</p>' : '') +
       '<form data-form="bh-add" class="two"><label class="field"><span>Add a bank holiday</span><input type="date" name="date" required></label>' +
@@ -117,7 +119,7 @@
       '<div class="actions"><button class="btn" data-act="cal-open">Add my shifts to a calendar app</button></div></section>' +
 
       '<section><h2>Backup</h2><p class="small muted">Save a backup before changing phones or reinstalling.</p>' +
-      '<p class="small"><b>A backup holds everything you have entered</b>' + (moneyOn || s.payAmount != null ? ', including your pay, tax code and deductions' : '') +
+      '<p class="small"><b>A backup holds everything you have entered</b>' + (pay || s.payAmount != null ? ', including your pay, tax code and deductions' : '') +
       '. Keep it to yourself: save it somewhere only you can open, and don\'t send it to anyone.</p>' +
       '<label class="check"><input type="checkbox" data-ch="backup-link"' + (A.ui.backupLink ? ' checked' : '') + '><span>Include my calendar link' +
       '<small>Left out unless you tick this. Restoring a backup without it keeps the link already on the phone.</small></span></label>' +
@@ -159,7 +161,7 @@
   A.CHANGE['pay-mode'] = el => {
     const s = A.state.settings;
     s.showPay = el.value !== 'off';
-    s.showForecast = el.value === 'full';
+    s.enhancements = el.value !== 'basic';
     A.commit();
   };
 

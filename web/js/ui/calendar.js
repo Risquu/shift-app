@@ -39,7 +39,7 @@
       '<div class="cal"><div class="wk">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => '<span>' + x + '</span>').join('') +
       '</div><div class="grid">' + cells + '</div></div>' +
       '<div class="legend"><span><i class="lb"></i>Bank holiday</span><span><i class="lc"></i>Changed from the rota</span><span><i class="ln"></i>Note</span>' +
-      '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + (A.moneyOn() ? nextPayCard() : '') : hoursCard(sum)) + '</main>';
+      '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + nextPayCard() : hoursCard(sum)) + '</main>';
   };
 
   function updateBanner() {
@@ -61,7 +61,8 @@
 
   function monthCard(sum) {
     const t = sum.totals;
-    const tiles = [['Night', t.night], ['Weekend', t.weekend], ['Bank holiday', t.bh], ['Additional', t.additional], ['Overtime', t.overtime]];
+    const tiles = A.enhOn() ? [['Night', t.night], ['Weekend', t.weekend], ['Bank holiday', t.bh], ['Additional', t.additional], ['Overtime', t.overtime]]
+      : [['Hours worked', t.paid], ['Additional', t.additional], ['Overtime', t.overtime]];
     return '<section class="card"><h2>' + D.monthName(sum.m) + ' in hours<small>on the ' + D.monthName(D.ymd(sum.payday).m) + ' payslip</small></h2>' +
       '<div class="tiles">' + tiles.map(([l, v]) => '<div class="tile"><span class="v">' + hrs(v) + '</span><span class="l">' + l + '</span></div>').join('') +
       '<div class="tile"><span class="v">' + hrs(sum.toilBalance) + '</span><span class="l">TOIL balance</span></div></div>' +
@@ -102,9 +103,10 @@
     const canAdjust = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap' || sh.kind === 'extra');
     const canShorten = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap');
     return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + cards + owedNote(d) +
-      '<div class="actions"><button class="btn" data-act="add-shift" data-d="' + d + '">Add a shift</button>' +
+      '<div class="actions grid2">' +
       (canAdjust ? '<button class="btn" data-act="early-late" data-d="' + d + '">Came in early or stayed late</button>' : '') +
       (canShorten ? '<button class="btn" data-act="short" data-d="' + d + '">Left early or started late</button>' : '') +
+      '<button class="btn" data-act="add-shift" data-d="' + d + '">Add a shift</button>' +
       (changed ? '<button class="btn ghost" data-act="reset-day" data-d="' + d + '">Back to the rota</button>' : '') + '</div>' +
       '<label class="field"><span>Notes</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="For example: swapped with a colleague, or why you stayed late">' +
       esc(rec && rec.note || '') + '</textarea><small>Kept on this phone. Included when you share or export a month only if you tick Notes.</small></label></div>';
@@ -129,7 +131,7 @@
     const r = E.describeShift(A.state, sh, isBH);
     const t = A.tplOf(sh);
     const bits = (A.payOn() ? [['Night', r.night], ['Weekend', r.weekend], ['Bank holiday', r.bh], ['Sleep-in', r.sleep],
-      ['Additional', r.additional], ['Overtime', r.overtime]] : [['Sleep-in', r.sleep]]).filter(b => b[1]);
+      ['Additional', r.additional], ['Overtime', r.overtime]] : [['Sleep-in', r.sleep]]).filter(b => b[1]); // zero when enhancements are off
     const toil = r.toil ? '<span class="tag toil">TOIL ' + (r.toil > 0 ? '+' : '−') + hrs(Math.abs(r.toil)) + '</span>' : '';
     const act = (a, label, cls) => '<button class="btn small' + (cls ? ' ' + cls : '') + '" data-act="' + a + '" data-d="' + d + '" data-i="' + i + '">' + label + '</button>';
     return '<article class="shift">' + A.chip(sh) + '<div class="grow">' +

@@ -31,8 +31,8 @@
   A.idx = el => Number(el.dataset.i);
   /* Pay and enhancements can be switched off, leaving a rota calendar and TOIL tracker. */
   A.payOn = () => A.state.settings.showPay !== false;
-  /* Pay in money (the forecast, take-home, deductions), or enhancements only. */
-  A.moneyOn = () => A.payOn() && A.state.settings.showForecast !== false;
+  /* Night, weekend and bank-holiday enhancements (off for contracts without them). */
+  A.enhOn = () => A.payOn() && A.state.settings.enhancements !== false;
 
   A.save = function () {
     try { S.save(A.state); } catch (e) { A.toast('Could not save: ' + e.message); }
@@ -157,9 +157,11 @@
 
   /* ---- Sheets ------------------------------------------------------------- */
 
+  /* A sheet's title and close button on one line; tags (extra) below. */
   A.sheetHead = function (title, extra) {
-    return '<header><h2 id="sheet-title">' + title + '</h2>' + (extra || '') +
-      '<button class="icon x" data-act="close" aria-label="Close">×</button></header>';
+    return '<header><h2 id="sheet-title">' + title + '</h2>' +
+      '<button class="icon x" data-act="close" aria-label="Close">×</button>' +
+      (extra ? '<div class="tags">' + extra + '</div>' : '') + '</header>';
   };
 
   A.renderSheet = function () {
