@@ -111,18 +111,28 @@
   };
 
   A.SHEETS.scope = () => A.sheetHead('Change the rota from when?') + '<div class="body">' +
-    '<p>Your rota is already in use. Should this change reach back into past dates?</p>' +
+    '<p>Your rota is already in use. From when should the new one apply?</p>' +
     '<button class="btn primary block" data-act="scope" data-v="future">From today on<small>Days before today stay as they were. Use this for a new rota.</small></button>' +
+    '<form data-form="scope-date" class="scopedate"><label class="field"><span>From a date of my choice</span>' +
+    '<input type="date" name="from" required value="' + D.isoDate(A.today) + '"><small>Days before it keep the old rota, in the past or the future: for a rota that starts next month, say.</small></label>' +
+    '<div class="actions"><button class="btn" type="submit">From this date</button></div></form>' +
     '<button class="btn block" data-act="scope" data-v="all">Everywhere, past dates too<small>Use this to fix a mistake in the rota.</small></button></div>';
 
-  function saveDraft(scope) {
+  /* Save the rota. With a start day, days before it keep the old rota: the
+   * year or so before (the rota also runs backwards from week 1) and any days
+   * between today and a future start are frozen as they were. Days changed by
+   * hand are left alone; days frozen by an earlier change from the start day
+   * on get the new rota. */
+  function saveDraft(scope, fromDay) {
     const dr = A.ui.draft;
     A.ui.draft = null;
     A.ui.sheet = null;
-    A.undoable('Rota saved', () => {
-      // The rota also runs backwards from week 1, so freeze the whole past year
-      // or so (days already frozen or changed are left alone).
-      if (scope === 'future' && A.state.rota.start) E.freezeDays(A.state, A.today - 400, A.today - 1);
+    A.undoable(fromDay != null && fromDay !== A.today ? 'Rota saved, from ' + D.fmtDate(fromDay) : 'Rota saved', () => {
+      if (scope === 'future' && A.state.rota.start) {
+        const from = fromDay == null ? A.today : fromDay;
+        E.unfreezeFrom(A.state, from);
+        E.freezeDays(A.state, Math.min(from, A.today) - 400, from - 1);
+      }
       A.state.rota = dr.rota;
       A.state.templates = dr.templates;
     });
@@ -166,6 +176,11 @@
   });
 
   Object.assign(A.FORMS, {
+    'scope-date': f => {
+      const iso = f.get('from');
+      if (!iso) { A.toast('Choose the date the new rota starts.'); return; }
+      saveDraft('future', D.parseDate(iso));
+    },
     'quick': f => {
       const dr = draft();
       const tpl = f.get('tpl'), first = D.parseDate(f.get('first')), week1 = D.parseDate(f.get('week1'));

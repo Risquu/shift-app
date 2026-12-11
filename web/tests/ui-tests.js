@@ -107,13 +107,44 @@
     eq(A.state.payslips['2026-12'].weekend, 47.5, 'figures kept');
   });
 
-  test('shared text has the month, hours, payslip differences and shifts', () => {
-    const text = A.monthText(2026, 12);
-    ok(text.startsWith('Shift Hours: December 2026'), 'title');
-    ok(text.includes('Night (20:00 to 06:00): '), 'night line');
-    ok(text.includes('Differences from the payslip:\n- Weekend: 47.50 on the payslip, 45.50 worked out from my shifts (+2.00)'), 'difference');
-    ok(text.includes('- Thu 24 Dec 21:45–07:45 Fri, Rostered: 10.00 h (8.25 night, 7.75 bank holiday)'), 'a shift');
-    ok(!/£/.test(text), 'no pay in it');
+  test('Share: a short message with the parts ticked; notes only when asked', () => {
+    A.state.days['2026-12-24'] = Object.assign({}, A.state.days['2026-12-24'], { note: 'Covered for B' });
+    click('[data-act="share-month"]');
+    eq($('.sheet h2').textContent, 'Share December 2026');
+    const text = () => $('.sheet pre.preview').textContent;
+    ok(text().startsWith('December 2026 hours (on the January 2027 payslip)'), 'title: ' + text().split('\n')[0]);
+    ok(/^Worked [0-9.]+ .*· Night [0-9.]+ · Weekend [0-9.]+ · Bank hol\. [0-9.]+ · Additional [0-9.]+ · Overtime [0-9.]+/m.test(text()), 'totals on one line: ' + text());
+    ok(text().includes('Payslip differs: Weekend 47.5 paid, 45.5 worked (+2.00)'), 'difference');
+    ok(text().includes('Thu 24 Dec 21:45–07:45 Rostered 10.00 (N 8.25, BH 7.75)'), 'a shift');
+    ok(!text().includes('Covered for B'), 'no notes by default');
+    change('.sheet input[data-ch="share-part"][data-k="notes"]', true);
+    ok(text().includes('– Covered for B'), 'notes when ticked');
+    change('.sheet input[data-ch="share-part"][data-k="shifts"]', false);
+    ok(!text().includes('Thu 24 Dec'), 'shifts left out');
+    change('.sheet input[data-k="name"]', 'A. Tester');
+    ok(text().startsWith('December 2026 hours, A. Tester'), 'name in the heading');
+    ok(!/£/.test(text()), 'no pay in it');
+    change('.sheet input[data-ch="share-part"][data-k="shifts"]', true);
+    change('.sheet input[data-ch="share-part"][data-k="notes"]', false);
+  });
+
+  test('Share: Excel and Word files are made and saved; PDF goes to printing', () => {
+    const P = SA.platform, saved = [], printed = [];
+    const keep = { saveBytes: P.saveBytes, printHtml: P.printHtml };
+    P.saveBytes = (name, mime, bytes) => { saved.push([name, mime, bytes]); return true; };
+    P.printHtml = (title, html) => { printed.push([title, html]); return 'printing'; };
+    try {
+      click('.sheet [data-act="export"][data-f="xlsx"]');
+      click('.sheet [data-act="export"][data-f="docx"]');
+      click('.sheet [data-act="export"][data-f="pdf"]');
+    } finally { Object.assign(P, keep); }
+    eq(saved.map(x => x[0]), ['timesheet-2026-12-a-tester.xlsx', 'timesheet-2026-12-a-tester.docx']);
+    const names = SA.exporter.unzip(saved[0][2]).map(f => f.name);
+    eq(names, ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']);
+    eq(printed[0][0], 'Timesheet December 2026');
+    ok(printed[0][1].includes('<h1>Timesheet: December 2026, A. Tester</h1>'), 'print page heading');
+    window.__exports = { xlsx: saved[0][2], docx: saved[1][2], html: printed[0][1] };
+    A.closeSheet();
   });
 
   test('pay from an hourly rate, with LGPS: the calendar shows take-home', () => {
@@ -165,12 +196,95 @@
     }
     L.push('END:VCALENDAR');
     SA.ui.importText(L.join('\r\n'));
-    eq($$('.sheet .diff h3').map(h => h.textContent), ['Friday 20 November 2026']);
+    eq($$('.sheet .diff h3').map(h => h.firstChild.textContent), ['Friday 20 November 2026']);
+    eq($('.sheet .diff h3 small').textContent, 'Only in Quinyx');
     change('.sheet input[value="add-extra"]', true);
     click('.sheet [data-act="import-apply"]');
     eq(shiftsOn('2026-11-20').map(s => s.kind), ['extra']);
     ok($('.sheet').textContent.includes('Everything matches'), 'nothing left to decide');
     A.closeSheet();
+  });
+
+  test('import: a night that ran an hour over in Quinyx, with a note, becomes paid extra time', () => {
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-TIMEZONE:Europe/London'];
+    const ev = (a, b, s) => L.push('BEGIN:VEVENT', 'DTSTART;TZID=Europe/London:' + a, 'DTEND;TZID=Europe/London:' + b, 'SUMMARY: q: ' + s, 'END:VEVENT');
+    for (const d of ['04', '05', '06']) {
+      const next = String(Number(d) + 1).padStart(2, '0');
+      ev('202612' + d + 'T214500', '202612' + next + 'T060000', 'Night Shift');
+      ev('202612' + next + 'T060000', '202612' + next + (d === '05' ? 'T084500' : 'T074500'), 'WAKING NIGHT');
+    }
+    L.push('END:VCALENDAR');
+    SA.ui.importText(L.join('\r\n'));
+    eq($$('.sheet .diff h3 small').map(x => x.textContent), ['Times differ: 1.00 h more in Quinyx']);
+    change('.sheet input[value="extend-extra"]', true);
+    change('.sheet textarea[data-ch="import-note"]', 'Handover ran over');
+    click('.sheet [data-act="import-apply"]');
+    eq(shiftsOn('2026-12-05').map(s => s.kind), ['rota', 'extra']);
+    eq(A.state.days['2026-12-05'].note, 'Handover ran over', 'note saved');
+    ok($('.sheet').textContent.includes('Everything matches'), 'settled');
+    A.closeSheet();
+    view('calendar');
+    ok($('[data-act="day"][data-d="' + day('2026-12-05') + '"] .notemark'), 'note shown on the calendar');
+  });
+
+  test('left early, owed: the day and the summary show the hours owed', () => {
+    view('calendar');
+    // 22 Dec is in a rota period with no other changes.
+    openDay('2026-12-22');
+    click('.sheet [data-act="short"]');
+    el('.sheet input[name="as"][value="owed"]').checked = true;
+    el('form[data-form="short"]').requestSubmit();
+    eq(shiftsOn('2026-12-22').map(s => [s.kind, D.fmtTime(s.end)]), [['rota', '06:45']]);
+    ok($('.sheet .callout').textContent.includes('1.00 h less than your rota on this day'), 'day says so');
+    ok($('.sheet .callout').textContent.includes('you owe 1.00 h'), 'period owed');
+    A.closeSheet();
+    view('summary');
+    ok($('main').textContent.includes('1.00 h owed'), 'summary rota period');
+    click('#undo [data-act="undo"]');
+  });
+
+  test('left early as TOIL: nothing owed, the TOIL balance goes down', () => {
+    view('calendar');
+    const before = E.toilBalance(A.state);
+    openDay('2026-12-22');
+    click('.sheet [data-act="short"]');
+    el('.sheet input[name="as"][value="toil"]').checked = true;
+    el('form[data-form="short"]').requestSubmit();
+    eq(shiftsOn('2026-12-22').map(s => s.kind), ['rota', 'toil-taken']);
+    eq(E.toilBalance(A.state), before - 60);
+    ok(!$('.sheet .callout'), 'nothing owed');
+    A.closeSheet();
+    click('#undo [data-act="undo"]');
+  });
+
+  test('rota change from a chosen date keeps the old rota before it', () => {
+    view('rota');
+    click('.rcell[data-i="0"]');
+    click('.sheet [data-act="pick-cell"][data-v="night"]');
+    click('[data-act="draft-save"]');
+    // Week 1's Monday falls on 21 Dec and 1 Feb, both off on the old rota.
+    change('.sheet form[data-form="scope-date"] input[name="from"]', '2027-01-01');
+    el('.sheet form[data-form="scope-date"]').requestSubmit();
+    eq([shiftsOn('2026-12-21').length, shiftsOn('2027-02-01').length], [0, 1], 'Monday 21 Dec on the old rota, Monday 1 Feb on the new');
+    eq(E.isChanged(A.state, day('2026-12-21')), false, 'not shown as changed');
+    click('#undo [data-act="undo"]');
+    eq(shiftsOn('2027-02-01').length, 0, 'undone');
+  });
+
+  test('backup: the calendar link is left out unless ticked', () => {
+    const P = SA.platform, files = [];
+    const keep = P.saveFile;
+    A.state.settings.feedUrl = 'https://example.invalid/feed';
+    P.saveFile = (name, mime, text) => files.push(JSON.parse(text));
+    try {
+      view('settings');
+      click('[data-act="backup-save"]');
+      change('input[data-ch="backup-link"]', true);
+      click('[data-act="backup-save"]');
+    } finally { P.saveFile = keep; A.ui.backupLink = false; }
+    eq(files.map(f => f.state.settings.feedUrl), ['', 'https://example.invalid/feed']);
+    ok($('.settings').textContent.includes('None of it is sent to the app\'s maker'), 'Your data section');
+    A.state.settings.feedUrl = '';
   });
 
   test('switching pay off hides the Summary tab', () => {

@@ -9,9 +9,8 @@
  * - descriptions contain bare line breaks, which the standard doesn't allow,
  *   so a line that doesn't start with a property name continues the last one;
  * - times are local (TZID=Europe/London); UTC times are converted.
- * The feed covered only about the last 30 days and the published schedule, and
- * its first and last days can hold half a shift, so those two days are left
- * out of the comparison.
+ * The feed covered only about the last 30 days and the published schedule, so
+ * it can begin or end part-way through a shift: see reconcile below.
  * Locations and descriptions are not kept.
  */
 (function (SA) {
@@ -171,45 +170,147 @@
     return [...m.entries()].map(([summary, count]) => ({ summary, count, cls: classOf(summary, classes) }));
   }
 
-  /* Compare the feed with the calendar, day by day. */
+  /* ---- Comparing time, not just whole shifts ------------------------------
+   * Both sides become blocks of time: the feed's shifts (touching events
+   * already joined) and the calendar's shifts, with time added before or after
+   * a shift joined to it. Blocks that overlap are compared as one group, so a
+   * night that ends an hour later in Quinyx shows as an hour's difference
+   * rather than a different shift.
+   *
+   * The feed covers a window of time (from its first event to its last), and
+   * may begin or end part-way through a shift. A group that crosses either
+   * edge (or begins or ends exactly on it with something that isn't one of
+   * the user's shift types) is compared only on the side inside the window;
+   * one with nothing on the other side is left out, as it may simply lie
+   * outside the window. */
+
+  function merge(list) {
+    const out = [];
+    for (const iv of list.slice().sort((a, b) => a.start - b.start)) {
+      const last = out[out.length - 1];
+      if (last && iv.start <= last.end) last.end = Math.max(last.end, iv.end);
+      else out.push({ start: iv.start, end: iv.end });
+    }
+    return out;
+  }
+
+  /* Intervals in a but not in b (both merged and sorted). */
+  function subtract(a, b) {
+    const out = [];
+    for (const iv of a) {
+      let s = iv.start;
+      for (const x of b) {
+        if (x.end <= s || x.start >= iv.end) continue;
+        if (x.start > s) out.push({ start: s, end: x.start });
+        s = Math.max(s, x.end);
+      }
+      if (s < iv.end) out.push({ start: s, end: iv.end });
+    }
+    return out;
+  }
+
+  function clip(list, lo, hi) {
+    return list.map(iv => ({ start: Math.max(iv.start, lo), end: Math.min(iv.end, hi) })).filter(iv => iv.end > iv.start);
+  }
+  const sameIntervals = (a, b) => a.length === b.length && a.every((iv, i) => iv.start === b[i].start && iv.end === b[i].end);
+  const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+  const minutes = list => list.reduce((s, iv) => s + iv.end - iv.start, 0);
+
+  /* Compare the feed with the calendar. Returns the differences to decide
+   * (diffs), differences already decided and kept (kept), and how many groups
+   * at the window's edges were left out. */
   function reconcile(state, events, classes) {
     const E = SA.engine;
     const names = nameSummary(events, classes);
-    const shifts = toShifts(events, classes);
-    if (!events.length) return { from: null, to: null, diffs: [], names, shifts };
-    let from = Infinity, to = -Infinity;
+    const feedShifts = toShifts(events, classes);
+    if (!events.length) return { from: null, to: null, diffs: [], kept: [], edge: 0, names, shifts: feedShifts };
+    let w0 = Infinity, w1 = -Infinity;
+    for (const e of events) { w0 = Math.min(w0, e.start); w1 = Math.max(w1, e.end); }
+    const from = D.dayOf(w0), to = D.dayOf(w1 - 1);
+
+    const leaveDays = new Set();
     for (const e of events) {
-      const d = D.dayOf(e.start);
-      if (d < from) from = d;
-      if (d > to) to = d;
+      if (classOf(e.summary, classes) !== 'leave') continue;
+      for (let d = D.dayOf(e.start); d <= D.dayOf(Math.max(e.start, e.end - 1)); d++) leaveDays.add(d);
     }
-    from += 1; to -= 1;
-    const byDay = new Map();
-    for (const s of shifts) {
-      if (!byDay.has(s.day)) byDay.set(s.day, []);
-      byDay.get(s.day).push(s);
+
+    // The calendar's shifts that reach into the window, joined into blocks.
+    const mine = E.shiftsInRange(state, from - 1, to).filter(s => s.end > w0 && s.start < w1);
+    const blocks = [];
+    for (const s of mine.slice().sort((a, b) => a.start - b.start)) {
+      const last = blocks[blocks.length - 1];
+      if (last && s.start <= last.end) { last.end = Math.max(last.end, s.end); last.shifts.push(s); }
+      else blocks.push({ start: s.start, end: s.end, shifts: [s] });
     }
-    const leaveDays = new Set(events.filter(e => classOf(e.summary, classes) === 'leave').map(e => D.dayOf(e.start)));
-    const diffs = [];
-    for (let d = from; d <= to; d++) {
-      const imp = byDay.get(d) || [];
-      const leave = leaveDays.has(d);
+
+    // Group overlapping blocks from both sides.
+    const groups = blocks.map(b => ({ mine: b.shifts, feed: [] }));
+    for (const f of feedShifts) {
+      const hit = groups.filter(g => g.mine.some(m => overlaps(m, f)) || g.feed.some(x => overlaps(x, f)));
+      if (!hit.length) { groups.push({ mine: [], feed: [f] }); continue; }
+      const g = hit[0];
+      g.feed.push(f);
+      for (const other of hit.slice(1)) {
+        g.mine.push(...other.mine); g.feed.push(...other.feed);
+        groups.splice(groups.indexOf(other), 1);
+      }
+    }
+
+    const feedByDay = new Map();
+    for (const s of feedShifts) {
+      if (!feedByDay.has(s.day)) feedByDay.set(s.day, []);
+      feedByDay.get(s.day).push(s);
+    }
+
+    const diffs = [], kept = [];
+    let edge = 0;
+    for (const g of groups) {
+      g.mine.sort((a, b) => a.start - b.start);
+      g.feed.sort((a, b) => a.start - b.start);
+      // A feed shift at an edge that is exactly one of the user's shift types
+      // is whole; anything else there may be part of a shift.
+      const whole = f => !!matchTemplate(state, f.day, f);
+      const cutL = g.mine.some(x => x.start < w0) || g.feed.some(x => x.start <= w0 && !whole(x));
+      const cutR = g.mine.some(x => x.end > w1) || g.feed.some(x => x.end >= w1 && !whole(x));
+      const day = g.mine.length ? Math.min(...g.mine.map(m => m.day)) : g.feed[0].day;
+      const worked = g.mine.filter(m => m.kind !== 'toil-taken');
+      let type = null, delta = null;
+      if (!g.feed.length) {
+        if (cutL || cutR) { edge++; continue; }
+        if (!worked.length) continue; // taken as TOIL: Quinyx may or may not show it
+        const rostered = worked.some(m => m.kind === 'rota' || m.kind === 'swap');
+        if (rostered && leaveDays.has(day)) continue; // leave: the rostered shift stands
+        type = rostered ? 'missing' : 'unrecorded';
+      } else if (!g.mine.length) {
+        if (cutL || cutR) { edge++; continue; }
+        type = 'added';
+      } else {
+        const mi = merge(g.mine), fi = merge(g.feed);
+        const lo = cutL ? Math.max(mi[0].start, fi[0].start) : -Infinity;
+        const hi = cutR ? Math.min(mi[mi.length - 1].end, fi[fi.length - 1].end) : Infinity;
+        const mc = clip(mi, lo, hi), fc = clip(fi, lo, hi);
+        if (sameIntervals(mc, fc)) continue;
+        const more = subtract(fc, mc), less = subtract(mc, fc); // time only the feed has; only the calendar has
+        type = 'times';
+        delta = {
+          more, less, moreMin: minutes(more), lessMin: minutes(less),
+          direction: more.length && !less.length ? 'longer' : (less.length && !more.length ? 'shorter' : 'moved'),
+          cutL, cutR,
+        };
+      }
+      const leave = leaveDays.has(day);
+      const imp = feedByDay.get(day) || [];
       const sig = signature(imp, leave);
-      const rec = state.days[D.isoDate(d)];
-      if (rec && rec.importSig === sig) continue;
-      const mine = E.shiftsForDay(state, d);
-      const unmatchedImp = imp.filter(i => !mine.some(m => m.kind !== 'toil-earned' && m.start === i.start && m.end === i.end));
-      const unmatchedMine = leave ? [] : mine.filter(m => (m.kind === 'rota' || m.kind === 'swap') &&
-        !imp.some(i => i.start === m.start && i.end === m.end));
-      if (!unmatchedImp.length && !unmatchedMine.length) continue;
-      const type = unmatchedImp.length && unmatchedMine.length ? 'changed' : (unmatchedImp.length ? 'added' : 'missing');
-      // The day was changed here, but the feed shows exactly what the rota says.
-      const rota = E.rotaShifts(state, d);
-      const rotaMatches = E.isChanged(state, d) && rota.length === imp.length &&
+      const rota = E.rotaShifts(state, day);
+      const rotaMatches = E.isChanged(state, day) && rota.length === imp.length &&
         rota.every(r => imp.some(i => i.start === r.start && i.end === r.end));
-      diffs.push({ day: d, type, imported: imp, mine, unmatchedImp, unmatchedMine, sig, leave, rotaMatches });
+      const diff = { day, type, imported: g.feed, mine: g.mine, delta, sig, leave, rotaMatches, cutL, cutR };
+      const rec = state.days[D.isoDate(day)];
+      if (rec && rec.importSig === sig) kept.push(diff); else diffs.push(diff);
     }
-    return { from, to, diffs, names, shifts };
+    diffs.sort((a, b) => a.day - b.day);
+    kept.sort((a, b) => a.day - b.day);
+    return { from, to, windowStart: w0, windowEnd: w1, diffs, kept, edge, names, shifts: feedShifts };
   }
 
   const CHOICES = {
@@ -221,19 +322,33 @@
       ['keep', 'Ignore it'],
     ],
     missing: [
-      ['remove', 'Not worked: swapped away'],
+      ['remove', 'Not worked: swapped away or cancelled (the hours are owed)'],
       ['toil-taken', 'Taken as TOIL'],
-      ['keep', 'Keep it (leave, sickness, or the feed is wrong)'],
+      ['keep', 'Keep it (leave, sickness, or Quinyx is wrong)'],
     ],
-    changed: [
-      ['replace', "Use the feed's times"],
-      ['keep', 'Keep mine'],
+    unrecorded: [
+      ['keep', 'Keep it: I worked it, Quinyx doesn\'t show it'],
+      ['remove', 'Remove it: I didn\'t work it'],
+    ],
+    longer: [
+      ['extend-extra', 'I worked the extra time: paid'],
+      ['extend-toil', 'I worked the extra time: as TOIL'],
+      ['replace', 'The shift\'s times changed: use Quinyx\'s times'],
+      ['keep', 'Keep mine: Quinyx is wrong'],
+    ],
+    shorter: [
+      ['replace', 'Use Quinyx\'s times: I left early or started late (the hours are owed)'],
+      ['keep', 'Keep mine: Quinyx is missing time I worked'],
+    ],
+    moved: [
+      ['replace', 'Use Quinyx\'s times'],
+      ['keep', 'Keep mine: Quinyx is wrong'],
     ],
   };
 
   function choicesFor(diff) {
-    const list = CHOICES[diff.type].slice();
-    if (diff.rotaMatches) list.unshift(['reset', 'Back to the rota: the feed shows the rostered shift']);
+    const list = CHOICES[diff.type === 'times' ? diff.delta.direction : diff.type].slice();
+    if (diff.rotaMatches) list.unshift(['reset', 'Back to the rota: Quinyx shows the rostered shift']);
     return list;
   }
 
@@ -248,43 +363,87 @@
   function applyDecision(state, diff, choice) {
     const E = SA.engine;
     const iso = D.isoDate(diff.day);
-    const rec = Object.assign({}, state.days[iso] || {});
-    if (choice === 'keep' || choice === 'reset') {
-      if (choice === 'reset') { delete rec.shifts; delete rec.frozen; }
+    const mark = () => {
+      const rec = Object.assign({}, state.days[iso]);
       rec.importSig = diff.sig;
       state.days[iso] = rec;
-      return;
-    }
-    const same = (a, b) => a.start === b.start && a.end === b.end && a.kind === b.kind;
-    const isUnmatchedMine = s => diff.unmatchedMine.some(m => same(m, s));
+    };
+    if (choice === 'keep') { mark(); return; }
+    if (choice === 'reset') { E.resetDay(state, diff.day); mark(); return; }
+
     const fromFeed = (i, kindName) => {
-      const t = matchTemplate(state, diff.day, i);
+      const t = matchTemplate(state, i.day, i);
       return {
-        day: diff.day, start: i.start, end: i.end, sleep: i.sleep.slice(), kind: kindName,
+        day: i.day, start: i.start, end: i.end, sleep: i.sleep.slice(), kind: kindName,
         templateId: t ? t.id : null, label: t ? t.name : i.names.join(' + '),
       };
     };
-    let shifts = E.shiftsForDay(state, diff.day);
-    if (choice === 'add-rota') shifts = shifts.concat(diff.unmatchedImp.map(i => fromFeed(i, 'rota')));
-    else if (choice === 'add-swap') shifts = shifts.concat(diff.unmatchedImp.map(i => fromFeed(i, 'swap')));
-    else if (choice === 'add-extra') shifts = shifts.concat(diff.unmatchedImp.map(i => fromFeed(i, 'extra')));
-    else if (choice === 'add-toil') shifts = shifts.concat(diff.unmatchedImp.map(i => fromFeed(i, 'toil-earned')));
-    else if (choice === 'remove') shifts = shifts.filter(s => !isUnmatchedMine(s));
-    else if (choice === 'toil-taken') shifts = shifts.map(s => isUnmatchedMine(s) ? Object.assign({}, s, { kind: 'toil-taken' }) : s);
-    else if (choice === 'replace') {
-      const k = (diff.unmatchedMine[0] && diff.unmatchedMine[0].kind) || 'rota';
-      shifts = shifts.filter(s => !isUnmatchedMine(s)).concat(diff.unmatchedImp.map(i => fromFeed(i, k)));
+    const same = (a, b) => a.day === b.day && a.start === b.start && a.end === b.end && a.kind === b.kind;
+    const inGroup = s => diff.mine.some(m => same(m, s));
+    // The days whose shifts change, with each day's list as it stands.
+    const lists = new Map();
+    const list = d => { if (!lists.has(d)) lists.set(d, E.shiftsForDay(state, d)); return lists.get(d); };
+    for (const m of diff.mine) list(m.day);
+    list(diff.day);
+    const main = diff.mine.find(m => m.kind === 'rota' || m.kind === 'swap') || diff.mine.find(m => m.kind !== 'toil-taken') || diff.mine[0];
+
+    if (/^add-/.test(choice)) {
+      const k = { 'add-rota': 'rota', 'add-swap': 'swap', 'add-extra': 'extra', 'add-toil': 'toil-earned' }[choice];
+      if (!k) throw new Error('Unknown choice ' + choice);
+      for (const i of diff.imported) list(i.day).push(fromFeed(i, k));
+    } else if (choice === 'remove') {
+      for (const [d, l] of lists) lists.set(d, l.filter(s => !(inGroup(s) && s.kind !== 'toil-taken')));
+    } else if (choice === 'toil-taken') {
+      for (const [d, l] of lists) lists.set(d, l.map(s => (inGroup(s) && (s.kind === 'rota' || s.kind === 'swap')) ? Object.assign({}, s, { kind: 'toil-taken', was: s.kind }) : s));
+    } else if (choice === 'extend-extra' || choice === 'extend-toil') {
+      const k = choice === 'extend-extra' ? 'extra' : 'toil-earned';
+      const first = Math.min(...diff.mine.map(m => m.start)), last = Math.max(...diff.mine.map(m => m.end));
+      for (const iv of diff.delta.more) {
+        const label = iv.end <= first ? 'Came in early' : (iv.start >= last ? 'Stayed late' : 'Extra time');
+        list(main.day).push({ day: main.day, start: iv.start, end: iv.end, sleep: [], kind: k, label, templateId: null });
+      }
+    } else if (choice === 'replace') {
+      // Quinyx's times, keeping the calendar's own times beyond the window's edges.
+      const k = main && main.kind !== 'toil-taken' ? main.kind : 'rota';
+      const feed = diff.imported.map(i => Object.assign({}, i));
+      if (diff.cutL) feed[0].start = Math.min(feed[0].start, Math.min(...diff.mine.map(m => m.start)));
+      if (diff.cutR) feed[feed.length - 1].end = Math.max(feed[feed.length - 1].end, Math.max(...diff.mine.map(m => m.end)));
+      for (const [d, l] of lists) lists.set(d, l.filter(s => !(inGroup(s) && s.kind !== 'toil-taken')));
+      for (const i of feed) {
+        const d = diff.mine.some(m => m.day === i.day) || !diff.mine.length ? i.day : main.day;
+        list(d).push(Object.assign(fromFeed(i, k), { day: d }));
+      }
     } else throw new Error('Unknown choice ' + choice);
-    rec.shifts = shifts.sort((a, b) => a.start - b.start).map(E.shiftToStored);
-    delete rec.frozen;
-    rec.importSig = diff.sig;
-    state.days[iso] = rec;
+
+    for (const [d, l] of lists) {
+      const before = JSON.stringify(E.shiftsForDay(state, d).map(E.shiftToStored));
+      if (JSON.stringify(l.slice().sort((a, b) => a.start - b.start).map(E.shiftToStored)) !== before) E.setDayShifts(state, d, l);
+    }
+    mark();
+  }
+
+  /* A day's difference in words, for the list of kept differences. */
+  function describeDiff(diff) {
+    const t = sh => D.fmtTime(sh.start) + '–' + D.fmtTime(sh.end);
+    const mine = diff.mine.filter(m => m.kind !== 'toil-taken');
+    const span = list => {
+      const iv = merge(list);
+      return iv.map(x => D.fmtTime(x.start) + '–' + D.fmtTime(x.end)).join(', ');
+    };
+    const head = D.fmtDate(diff.day) + ': ';
+    if (diff.type === 'added') return head + 'Quinyx shows ' + diff.imported.map(t).join(', ') + '; my calendar has nothing.';
+    if (diff.type === 'missing' || diff.type === 'unrecorded') return head + 'I have ' + span(mine) + '; Quinyx shows nothing.';
+    const h = m => D.fmtHours(m);
+    const bits = [];
+    if (diff.delta.lessMin) bits.push(h(diff.delta.lessMin) + ' h more in my calendar');
+    if (diff.delta.moreMin) bits.push(h(diff.delta.moreMin) + ' h more in Quinyx');
+    return head + 'I have ' + span(mine) + '; Quinyx shows ' + span(diff.imported) + ' (' + bits.join(', ') + ').';
   }
 
   function feedUrl(url) { return String(url || '').trim().replace(/^webcals?:\/\//i, 'https://'); }
 
   SA.ical = {
     unfold, parse, parseICalDate, parseDuration, CLASSES, defaultClass, classOf, toShifts,
-    reconcile, CHOICES, choicesFor, applyDecision, feedUrl,
+    reconcile, CHOICES, choicesFor, applyDecision, describeDiff, merge, subtract, feedUrl,
   };
 })(window.SA = window.SA || {});

@@ -25,18 +25,20 @@
       const shifts = E.shiftsForDay(state, d);
       const bh = isBH.info(d);
       const changed = E.isChanged(state, d);
+      const rec = E.dayRecord(state, d);
+      const note = !!(rec && rec.note);
       const cls = ['day', (d < first || d > last) && 'other', D.weekday(d) >= 5 && 'wkend', bh && 'bh',
         d === A.today && 'today', changed && 'changed'].filter(Boolean).join(' ');
       const label = D.fmtDate(d, true) + (shifts.length ? ', ' + shifts.length + (shifts.length > 1 ? ' shifts' : ' shift') : '') +
-        (bh ? ', ' + bh.name : '') + (changed ? ', changed' : '');
+        (bh ? ', ' + bh.name : '') + (changed ? ', changed' : '') + (note ? ', has a note' : '');
       cells += '<button class="' + cls + '" data-act="day" data-d="' + d + '" aria-label="' + esc(label) + '">' +
-        '<span class="num">' + D.ymd(d).d + '</span>' + shifts.map(sh => A.chip(sh)).join('') + '</button>';
+        '<span class="num">' + D.ymd(d).d + (note ? '<i class="notemark" aria-hidden="true"></i>' : '') + '</span>' + shifts.map(sh => A.chip(sh)).join('') + '</button>';
     }
     const sum = E.monthSummary(state, ui.y, ui.m);
     return A.monthNav('<button class="btn small" data-act="import-open">Import</button>') + '<main>' + updateBanner() + setupCard() +
       '<div class="cal"><div class="wk">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => '<span>' + x + '</span>').join('') +
       '</div><div class="grid">' + cells + '</div></div>' +
-      '<div class="legend"><span><i class="lb"></i>Bank holiday</span><span><i class="lc"></i>Changed from the rota</span>' +
+      '<div class="legend"><span><i class="lb"></i>Bank holiday</span><span><i class="lc"></i>Changed from the rota</span><span><i class="ln"></i>Note</span>' +
       '<span>Tap a day to change it</span></div>' + (A.payOn() ? monthCard(sum) + nextPayCard() : hoursCard(sum)) + '</main>';
   };
 
@@ -98,13 +100,29 @@
       '<p class="muted">No shift' + (E.rotaShifts(state, d).length ? ' (your rota has one here, removed for this day)' : '') + '.</p>';
     const tags = (bh ? '<span class="tag bh">' + esc(bh.name) + '</span>' : '') + (changed ? '<span class="tag">Changed from the rota</span>' : '');
     const canAdjust = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap' || sh.kind === 'extra');
-    return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + cards +
+    const canShorten = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap');
+    return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + cards + owedNote(d) +
       '<div class="actions"><button class="btn" data-act="add-shift" data-d="' + d + '">Add a shift</button>' +
       (canAdjust ? '<button class="btn" data-act="early-late" data-d="' + d + '">Came in early or stayed late</button>' : '') +
+      (canShorten ? '<button class="btn" data-act="short" data-d="' + d + '">Left early or started late</button>' : '') +
       (changed ? '<button class="btn ghost" data-act="reset-day" data-d="' + d + '">Back to the rota</button>' : '') + '</div>' +
-      '<label class="field"><span>Note</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="For example: swapped with a colleague">' +
-      esc(rec && rec.note || '') + '</textarea></label></div>';
+      '<label class="field"><span>Notes</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="For example: swapped with a colleague, or why you stayed late">' +
+      esc(rec && rec.note || '') + '</textarea><small>Kept on this phone. Included when you share or export a month only if you tick Notes.</small></label></div>';
   };
+
+  /* Hours short of the rota on this day, and what's owed over the rota period. */
+  function owedNote(d) {
+    const b = E.dayBalance(A.state, d);
+    if (b.diff >= 0) return '';
+    const st = A.state;
+    let period = '';
+    if (st.rota.start) {
+      const p = E.periodSummary(st, E.periodIndex(st, d));
+      period = ' Over the rota period (' + D.fmtDate(p.first) + ' to ' + D.fmtDate(p.last) + ') ' +
+        (p.owed ? 'you owe <b>' + hrs(p.owed) + ' h</b>, unless it is made up with a swap or taken as TOIL.' : 'that is made up elsewhere, for example by a swap.');
+    }
+    return '<p class="callout">' + hrs(-b.diff) + ' h less than your rota on this day.' + period + '</p>';
+  }
 
   function shiftCard(sh, i, d, isBH) {
     const k = E.kind(sh.kind);
@@ -125,13 +143,7 @@
   }
 
   /* Write a day's shifts (without saving: callers go through A.undoable). */
-  function writeDay(d, shifts) {
-    const iso = D.isoDate(d);
-    const rec = Object.assign({}, A.state.days[iso]);
-    rec.shifts = shifts.slice().sort((a, b) => a.start - b.start).map(E.shiftToStored);
-    delete rec.frozen;
-    A.state.days[iso] = rec;
-  }
+  function writeDay(d, shifts) { E.setDayShifts(A.state, d, shifts); }
 
   function editDay(el, label, fn) {
     const d = A.dayOf(el);
@@ -198,6 +210,16 @@
     '<div class="actions"><button class="btn primary" type="submit">Add</button>' +
     '<button class="btn ghost" type="button" data-act="day" data-d="' + s.d + '">Back</button></div></form>';
 
+  A.SHEETS.short = s => A.sheetHead('Left early or started late', '<span class="tag">' + D.fmtDate(s.d) + '</span>') +
+    '<form class="body" data-form="short" data-d="' + s.d + '">' +
+    '<div class="two"><label class="field"><span>Started late by (minutes)</span><input type="number" name="late" min="0" step="5" value="0" inputmode="numeric"></label>' +
+    '<label class="field"><span>Left early by (minutes)</span><input type="number" name="early" min="0" step="5" value="60" inputmode="numeric"></label></div>' +
+    '<fieldset class="kinds"><legend>The time off</legend>' +
+    '<label class="radio"><input type="radio" name="as" value="owed" required><span>Owed<small>Not paid as worked: you make the hours up later, for example with a swap. Shown as owed in the summary.</small></span></label>' +
+    '<label class="radio"><input type="radio" name="as" value="toil" required><span>Taken as TOIL<small>' + KIND_HELP['toil-taken'] + '</small></span></label></fieldset>' +
+    '<div class="actions"><button class="btn primary" type="submit">Save</button>' +
+    '<button class="btn ghost" type="button" data-act="day" data-d="' + s.d + '">Back</button></div></form>';
+
   /* ---- Handlers ---------------------------------------------------------- */
 
   Object.assign(A.CLICK, {
@@ -205,28 +227,29 @@
     'add-shift': el => A.openSheet({ type: 'shift', d: A.dayOf(el), i: null }),
     'edit-shift': el => A.openSheet({ type: 'shift', d: A.dayOf(el), i: A.idx(el) }),
     'early-late': el => A.openSheet({ type: 'earlylate', d: A.dayOf(el) }),
+    'short': el => A.openSheet({ type: 'short', d: A.dayOf(el) }),
     // Remember what the shift was, so "worked it after all" puts a swap back as a swap.
     'toil-shift': el => editDay(el, 'Shift taken as TOIL', (list, i) => { list[i] = Object.assign({}, list[i], { kind: 'toil-taken', was: list[i].kind }); }),
     'untoil-shift': el => editDay(el, 'Shift back as worked', (list, i) => { list[i] = Object.assign({}, list[i], { kind: list[i].was || 'rota', was: null }); }),
     'remove-shift': el => editDay(el, 'Shift removed', (list, i) => { list.splice(i, 1); }),
     'reset-day': el => {
-      const iso = D.isoDate(A.dayOf(el));
-      A.undoable('Day back to the rota', () => {
-        const rec = Object.assign({}, A.state.days[iso]);
-        delete rec.shifts; delete rec.frozen; delete rec.importSig;
-        if (rec.note) A.state.days[iso] = rec; else delete A.state.days[iso];
-      });
+      const d = A.dayOf(el);
+      A.undoable('Day back to the rota', () => { E.resetDay(A.state, d); });
     },
     'pay-detail': el => { A.ui.y = Number(el.dataset.y); A.ui.m = Number(el.dataset.m); A.ui.view = 'summary'; A.render(); window.scrollTo(0, 0); },
   });
 
+  /* Set or clear a day's note (without saving). */
+  A.setNote = function (iso, text) {
+    const rec = Object.assign({}, A.state.days[iso]);
+    const note = String(text || '').trim();
+    if (note) rec.note = note; else delete rec.note;
+    if (Object.keys(rec).length) A.state.days[iso] = rec; else delete A.state.days[iso];
+  };
+
   Object.assign(A.CHANGE, {
     'day-note': el => {
-      const iso = D.isoDate(A.dayOf(el));
-      const rec = Object.assign({}, A.state.days[iso]);
-      const note = el.value.trim();
-      if (note) rec.note = note; else delete rec.note;
-      if (Object.keys(rec).length) A.state.days[iso] = rec; else delete A.state.days[iso];
+      A.setNote(D.isoDate(A.dayOf(el)), el.value);
       A.save();
     },
     'pick-tpl': el => {
@@ -275,6 +298,30 @@
         if (early) list.push({ day: d, start: main.start - early, end: main.start, sleep: [], kind, label: 'Came in early', templateId: null });
         if (late) list.push({ day: d, start: main.end, end: main.end + late, sleep: [], kind, label: 'Stayed late', templateId: null });
         writeDay(d, list);
+      });
+    },
+    'short': (f, form) => {
+      const d = Number(form.dataset.d);
+      const late = Math.max(0, Math.round(Number(f.get('late')) || 0)), early = Math.max(0, Math.round(Number(f.get('early')) || 0));
+      const asToil = f.get('as') === 'toil';
+      const list = E.shiftsForDay(A.state, d);
+      const i = list.findIndex(s => s.kind === 'rota' || s.kind === 'swap');
+      if (i < 0 || (!late && !early)) { A.toast('Nothing to change.'); return; }
+      const main = list[i];
+      if (late + early >= main.end - main.start) { A.toast('That is the whole shift: remove it, or take it as TOIL, instead.'); return; }
+      const t = A.tplOf(main);
+      const name = main.label || (t && t.name) || 'Shift';
+      const start = main.start + late, end = main.end - early;
+      const clipSleep = sl => sl.map(w => ({ start: Math.max(w.start, start), end: Math.min(w.end, end) })).filter(w => w.end > w.start);
+      A.ui.sheet = { type: 'day', d };
+      A.undoable(asToil ? 'Time off taken as TOIL' : 'Shift shortened', () => {
+        const out = list.slice();
+        out[i] = Object.assign({}, main, { start, end, sleep: clipSleep(main.sleep || []), templateId: null,
+          label: name + (early && late ? ' (shortened)' : early ? ' (left early)' : ' (started late)') });
+        const piece = (a, b, label) => ({ day: d, start: a, end: b, sleep: [], kind: 'toil-taken', was: main.kind, label, templateId: null });
+        if (asToil && late) out.push(piece(main.start, start, 'Started late (TOIL)'));
+        if (asToil && early) out.push(piece(end, main.end, 'Left early (TOIL)'));
+        writeDay(d, out);
       });
     },
   });

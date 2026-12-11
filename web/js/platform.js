@@ -3,6 +3,8 @@
  * In the Android app the page talks to the app through window.ShiftBridge:
  *   fetchText(url, id)          fetch a URL natively (no CORS), answer via SA.platform._done(id, ok, text)
  *   saveFile(name, mime, text)  open the system "save as" dialogue
+ *   saveBytes(name, mime, b64)  the same for a binary file, given as base64 (0.4.0 on)
+ *   printHtml(title, html)      open Android's print dialogue, which can save a PDF (0.4.0 on)
  *   shareText(subject, text)    open the system share sheet
  *   downloadUpdate(url, ver)    download an update's APK and open Android's installer
  *   openUrl(url)                open a link in the browser
@@ -12,7 +14,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.3.4';
+  SA.VERSION = '0.4.0';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -51,6 +53,37 @@
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  /* A binary file (an .xlsx or .docx) through the same "save as" dialogue. */
+  function saveBytes(name, mime, bytes) {
+    const b = bridge();
+    if (b && b.saveBytes) {
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      b.saveBytes(name, mime, btoa(s));
+      return true;
+    }
+    if (b) return false; // an older Android shell can't save binary files
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return true;
+  }
+
+  /* Print a page (or save it as a PDF). In the app, Android's print dialogue
+   * ('printing'); in a browser, the page opens in a new tab to print from
+   * there ('opened'); false from an older Android shell. */
+  function printHtml(title, html) {
+    const b = bridge();
+    if (b && b.printHtml) { b.printHtml(title, html); return 'printing'; }
+    if (b) return false;
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return 'opened';
   }
 
   /* Share text: the Android share sheet in the app, the browser's own share
@@ -110,5 +143,5 @@
     });
   }
 
-  SA.platform = { isApp, fetchText, _done, saveFile, shareText, downloadUpdate, openUrl, appVersion, cmpVersions, checkForUpdate };
+  SA.platform = { isApp, fetchText, _done, saveFile, saveBytes, printHtml, shareText, downloadUpdate, openUrl, appVersion, cmpVersions, checkForUpdate };
 })(window.SA = window.SA || {});

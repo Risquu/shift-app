@@ -13,6 +13,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.util.Base64;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -44,8 +47,9 @@ import java.nio.charset.StandardCharsets;
  * A thin shell round the web app in assets/www. The page is served from a
  * fixed https origin so its storage (everything the user enters) survives app
  * updates. The page reaches the phone through window.ShiftBridge: fetching the
- * calendar feed (which a web page may not, because of CORS), saving backup
- * files, opening links, and matching the system bars to its theme.
+ * calendar feed (which a web page may not, because of CORS), saving backups
+ * and exported timesheets, printing, opening links, and matching the system
+ * bars to its theme.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -56,7 +60,8 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
-    private String pendingSave;
+    private byte[] pendingSave;
+    private WebView printView; // kept until Android has the page to print
     private int bottomInsetPx;
 
     @Override
@@ -247,8 +252,8 @@ public class MainActivity extends Activity {
             if (result == RESULT_OK && data != null && data.getData() != null && pendingSave != null) {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
                     if (out == null) throw new IOException("no stream");
-                    out.write(pendingSave.getBytes(StandardCharsets.UTF_8));
-                    toast("Backup saved");
+                    out.write(pendingSave);
+                    toast("Saved");
                 } catch (Exception e) {
                     toast("Could not save the file: " + e.getMessage());
                 }
@@ -376,8 +381,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void saveFile(final String name, final String mime, final String text) {
+            save(name, mime, text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        /** A binary file (an exported .xlsx or .docx), as base64. */
+        @JavascriptInterface
+        public void saveBytes(final String name, final String mime, final String base64) {
+            byte[] bytes;
+            try {
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                runOnUiThread(() -> toast("Could not make the file."));
+                return;
+            }
+            save(name, mime, bytes);
+        }
+
+        private void save(final String name, final String mime, final byte[] bytes) {
             runOnUiThread(() -> {
-                pendingSave = text;
+                pendingSave = bytes;
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType(mime);
@@ -388,6 +410,40 @@ public class MainActivity extends Activity {
                     pendingSave = null;
                     toast("No app on this phone can save files.");
                 }
+            });
+        }
+
+        /** Show Android's print dialogue for a page (it offers "Save as PDF"). */
+        @JavascriptInterface
+        public void printHtml(final String title, final String html) {
+            runOnUiThread(() -> {
+                final WebView pv = new WebView(MainActivity.this);
+                pv.getSettings().setJavaScriptEnabled(false);
+                pv.setWebViewClient(new WebViewClient() {
+                    private boolean started;
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                        return true; // nothing on the page goes anywhere
+                    }
+
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        if (started) return;
+                        started = true;
+                        try {
+                            PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                            String job = title == null || title.isEmpty() ? "Shift Hours" : title;
+                            PrintAttributes attrs = new PrintAttributes.Builder()
+                                .setMediaSize(PrintAttributes.MediaSize.ISO_A4.asLandscape()).build();
+                            pm.print(job, view.createPrintDocumentAdapter(job), attrs);
+                        } catch (Exception e) {
+                            toast("Could not open printing: " + e.getMessage());
+                        }
+                    }
+                });
+                printView = pv;
+                pv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
             });
         }
 

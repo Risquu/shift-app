@@ -3,9 +3,9 @@
  * coronation, a jubilee) are added by hand in Settings.
  *
  * When Christmas Day, Boxing Day or New Year's Day falls at a weekend, the next
- * free weekday becomes a substitute bank holiday. By default the bank-holiday
- * rate is paid on both the actual day and the substitute; a setting turns the
- * actual weekend day off.
+ * free weekday becomes a substitute bank holiday. By default only the
+ * substitute pays the bank-holiday rate (the weekend day itself pays the
+ * weekend rate, as the rota shows for Boxing Day 2026); a setting pays both.
  */
 (function (SA) {
   'use strict';

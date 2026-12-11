@@ -33,8 +33,9 @@
       num('payAmount', 'Amount (£)', 'min="0" step="0.01" placeholder="' + ({ hourly: 'For example 13.70', fulltime: 'For example 26450' }[s.payBasis] || 'For example 25000') + '"') + '</div>' +
       (figures ? '<p class="small">= <b>' + money(figures.hourly) + '</b> an hour, <b>' + money(figures.annual) + '</b> a year for ' + s.contractHours + ' h a week, <b>' +
         money(figures.monthly) + '</b> a month.' + (s.payBasis === 'fulltime' ? ' Full time is ' + s.fullTimeHours + ' h (see Contract).' : '') + '</p>' : '') +
-      '<div class="two">' + num('sleepInPay', 'Sleep-in payment, each (£)', 'min="0" step="0.01" placeholder="Optional"') +
-      num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday.') + '</div>' +
+      '<div class="two">' + select('sleepInBasis', 'Sleep-ins are paid', [['night', 'A set amount for each night'], ['hour', 'By the hour asleep']]) +
+      num('sleepInPay', s.sleepInBasis === 'hour' ? 'Sleep-in rate, an hour (£)' : 'Sleep-in payment, a night (£)', 'min="0" step="0.01" placeholder="Optional"') + '</div>' +
+      '<div class="two">' + num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday.') + '</div>' +
       '<p class="small muted">Used only for the pay forecast. Stays on this device.</p></section>' +
 
       '<section><h2>Deductions</h2>' +
@@ -90,7 +91,8 @@
       (pay ? payAndDeductions(s) : '') +
 
       '<section><h2>Bank holidays</h2><p class="small muted">England and Wales, worked out by the app. Add one-offs such as a coronation by hand.</p>' +
-      check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday') +
+      check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday',
+        'Off unless your employer pays both. Off, the weekend day pays the weekend rate and the weekday after it the bank-holiday rate.') +
       '<h3>The next 12 months</h3>' + (bhList || '<p class="muted">None.</p>') +
       (removed ? '<p class="small">Removed: ' + removed + '</p>' : '') +
       '<form data-form="bh-add" class="two"><label class="field"><span>Add a bank holiday</span><input type="date" name="date" required></label>' +
@@ -103,21 +105,33 @@
       '<div class="actions"><button class="btn" data-act="sync">Compare the feed with my calendar</button>' +
       '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div><p class="small muted">' + sync + '</p></section>' +
 
-      '<section><h2>Backup</h2><p class="small muted">Everything is stored on this device only. Save a backup before changing phones or reinstalling. ' +
-      'The file includes your calendar link, so keep it private.</p>' +
+      '<section><h2>Backup</h2><p class="small muted">Save a backup before changing phones or reinstalling.</p>' +
+      '<p class="small"><b>A backup holds everything you have entered</b>' + (pay ? ', including your pay, tax code and deductions' : '') +
+      '. Keep it to yourself: save it somewhere only you can open, and don\'t send it to anyone.</p>' +
+      '<label class="check"><input type="checkbox" data-ch="backup-link"' + (A.ui.backupLink ? ' checked' : '') + '><span>Include my calendar link' +
+      '<small>Left out unless you tick this. Restoring a backup without it keeps the link already on the phone.</small></span></label>' +
       '<p class="small">' + (s.lastBackup ? 'Last backup saved ' + new Date(s.lastBackup).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.'
         : '<span class="warn">No backup saved yet.</span>') + '</p>' +
       '<div class="actions"><button class="btn" data-act="backup-save">Save a backup file</button>' +
       '<button class="btn ghost" data-act="backup-open">Restore from a backup</button></div></section>' +
 
+      '<section><h2>Your data</h2><p class="small">Everything you enter is stored in the app on this phone. None of it is sent to the app\'s maker. ' +
+      'Only these reach anyone else:</p><ul class="small plain dots">' +
+      '<li><b>Your Quinyx calendar</b> is fetched from Quinyx when you ask, as the Quinyx app would.</li>' +
+      '<li><b>The update check</b> asks GitHub, where the app is published, for the latest version' + (s.autoUpdateCheck !== false ? ', once a day' : ', only when you tap Check for updates') +
+      '. GitHub sees your phone\'s internet address, as any website does.</li>' +
+      '<li><b>Android\'s own backup</b>, if it is on for your phone, copies the app\'s data to your Google account, so it comes back on a new phone.</li>' +
+      '<li><b>What you share or save yourself</b>: summaries, timesheets and backup files go wherever you send them. Summaries and timesheets never include pay.</li></ul></section>' +
+
       '<section><h2>Appearance</h2>' + select('theme', 'Theme', [['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]) + '</section>' +
 
       '<section><h2>About</h2><p>Shift Hours ' + esc(P.appVersion()) + (P.isApp() ? '' : ' (web)') + '. Free and open source (MIT licence).</p>' +
+      check('autoUpdateCheck', 'Check for updates automatically', 'Once a day, with GitHub. Off, the app checks only when you tap the button.') +
       '<div class="actions"><button class="btn" data-act="check-update">Check for updates</button></div>' +
       '<p class="small muted" id="update-status">' + (A.ui.update ? updateText(A.ui.update) : '') + '</p>' +
       (A.ui.update && A.ui.update.newer ? '<div class="actions"><button class="btn primary" data-act="download-update">' +
         (P.isApp() ? 'Download and install ' : 'Download ') + esc(A.ui.update.latest) + '</button></div>' : '') +
-      '<p class="small muted">Nothing you enter leaves this device, except the calendar feed, which is fetched from its own server when you ask.</p></section>' +
+      '</section>' +
       '</main>';
   };
 
@@ -129,6 +143,8 @@
   /* ---- Handlers ------------------------------------------------------------ */
 
   const OPTIONAL = ['payAmount', 'sleepInPay', 'pension.rate'];
+
+  A.CHANGE['backup-link'] = el => { A.ui.backupLink = el.checked; };
 
   A.CHANGE.set = el => {
     const k = el.dataset.k, path = k.split('.');
@@ -162,7 +178,7 @@
     'backup-save': () => {
       A.state.settings.lastBackup = new Date().toISOString();
       A.save();
-      P.saveFile('shift-hours-backup-' + D.isoDate(A.today) + '.json', 'application/json', S.exportText(A.state));
+      P.saveFile('shift-hours-backup-' + D.isoDate(A.today) + '.json', 'application/json', S.exportText(A.state, { includeLink: !!A.ui.backupLink }));
       A.render();
     },
     'backup-open': () => document.getElementById('backup-file').click(),

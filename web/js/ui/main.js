@@ -1,5 +1,5 @@
 /* Start-up: draw the app, move "today" on when it comes back to the front on a
- * new day, check for updates once a day in the Android app, and expose the few
+ * new day, check for updates once a day in the Android app (unless switched off), and expose the few
  * hooks the Android shell and the tests use. Loaded last. */
 (function (SA) {
   'use strict';
@@ -16,7 +16,7 @@
 
   A.render();
 
-  if (P.isApp() && Date.now() - (A.state.settings.lastUpdateCheck || 0) > 864e5) {
+  if (P.isApp() && A.state.settings.autoUpdateCheck !== false && Date.now() - (A.state.settings.lastUpdateCheck || 0) > 864e5) {
     P.checkForUpdate().then(u => {
       A.state.settings.lastUpdateCheck = Date.now();
       A.save();

@@ -3,7 +3,7 @@
  * sharing it as text. */
 (function (SA) {
   'use strict';
-  const A = SA.app, D = SA.dates, E = SA.engine, P = SA.platform;
+  const A = SA.app, D = SA.dates, E = SA.engine, P = SA.platform, X = SA.exporter;
   const esc = A.esc, hrs = A.hrs, money = A.money;
 
   /* Payslip lines the app can check: hours, except sleep-ins (a count). */
@@ -85,7 +85,8 @@
     const periods = sum.periods.length ? '<section class="card"><h2>Rota periods</h2><ul class="plain">' +
       sum.periods.map(p => '<li><b>' + D.fmtDate(p.first) + ' to ' + D.fmtDate(p.last) + '</b>: contract ' + hrs(p.contracted) +
         ' h; rota ' + hrs(p.planned) + ' h' + (Math.abs(p.planned - p.contracted) > 0 ? ' <span class="warn">(not the same as the contract)</span>' : '') +
-        '; rostered as it stands ' + hrs(p.rostered) + ' h. Extra: additional ' + hrs(p.additional) + ' of ' + hrs(p.headroom) +
+        '; rostered as it stands ' + hrs(p.rostered) + ' h' + (p.owed ? ' (<span class="warn">' + hrs(p.owed) + ' h owed</span>: rostered hours removed or cut short and not made up)' : '') +
+        '. Extra: additional ' + hrs(p.additional) + ' of ' + hrs(p.headroom) +
         ' h allowed, overtime ' + hrs(p.overtime) + ' h.</li>').join('') + '</ul></section>' : '';
 
     const rows = sum.rows.slice().sort((a, b) => a.shift.start - b.shift.start);
@@ -121,7 +122,9 @@
     const row = (label, note, amount, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th scope="row">' + label +
       (note ? '<small>' + note + '</small>' : '') + '</th><td>' + (amount < 0 ? '−' + money(-amount) : money(amount)) + '</td></tr>';
     const gross = f.lines.map(l => row(l.label,
-      l.hours != null ? A.shortH(l.hours * 60) + ' h × ' + money(f.rate) + ' × ' + l.mult : (l.count != null ? l.count + ' × ' + money(s.sleepInPay) : ''),
+      l.hours != null ? A.shortH(l.hours * 60) + ' h × ' + money(f.rate) + ' × ' + l.mult
+        : l.count != null ? l.count + ' × ' + money(l.each)
+          : l.sleepHours != null ? A.shortH(l.sleepHours * 60) + ' h asleep × ' + money(l.each) : '',
       l.amount)).join('');
     const d = f.deductions;
     const ded = d ? d.lines.map(l => row(l.label, l.note || '', l.amount)).join('') : '';
@@ -139,45 +142,36 @@
       '<p class="small muted">' + notes.join(' ') + '</p></section>';
   }
 
-  /* ---- Sharing ------------------------------------------------------------- */
+  /* ---- Sharing and exporting ---------------------------------------------- */
 
-  /* The month as plain text: hours, any payslip differences, and every shift. No pay. */
-  A.monthText = function (y, m) {
-    const state = A.state, s = state.settings;
-    const sum = E.monthSummary(state, y, m), t = sum.totals;
-    const L = ['Shift Hours: ' + D.monthName(m) + ' ' + y, 'Paid ' + D.fmtDate(sum.payday, true), ''];
-    L.push('Hours paid: ' + hrs(t.paid) + (t.extra ? ' (including ' + hrs(t.extra) + ' extra)' : ''));
-    L.push('Night (' + s.nightStart + ' to ' + s.nightEnd + '): ' + hrs(t.night));
-    L.push('Weekend: ' + hrs(t.weekend));
-    L.push('Bank holiday: ' + hrs(t.bh));
-    L.push('Additional hours: ' + hrs(t.additional));
-    L.push('Overtime: ' + hrs(t.overtime));
-    if (t.sleepIns) L.push('Sleep-ins: ' + t.sleepIns);
-    L.push('TOIL balance at the end of the month: ' + hrs(sum.toilBalance));
-    const results = compare(t, (state.payslips || {})[monthKey(y, m)]);
-    if (results.length) {
-      const wrong = results.filter(differs);
-      L.push('');
-      if (!wrong.length) L.push('Payslip: all ' + results.length + ' lines checked match.');
-      else {
-        L.push('Differences from the payslip:');
-        for (const c of wrong) {
-          L.push('- ' + c.label + ': ' + shown(c.key, c.paid) + ' on the payslip, ' + shown(c.key, c.app) + ' worked out from my shifts (' +
-            (c.diff > 0 ? '+' : '−') + shown(c.key, Math.abs(c.diff)) + ')');
-        }
-      }
-    }
-    const rows = sum.rows.slice().sort((a, b) => a.shift.start - b.shift.start);
-    if (rows.length) {
-      L.push('', 'Shifts:');
-      for (const rw of rows) {
-        const extra = [['night', rw.night], ['weekend', rw.weekend], ['bank holiday', rw.bh], ['extra', rw.additional + rw.overtime]]
-          .filter(x => x[1]).map(x => hrs(x[1]) + ' ' + x[0]);
-        L.push('- ' + D.fmtDate(rw.shift.day) + ' ' + A.timesText(rw.shift) + (rw.outside ? ' (part)' : '') + ', ' +
-          E.kind(rw.shift.kind).short + ': ' + hrs(rw.paid) + ' h' + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
-      }
-    }
-    return L.join('\n');
+  function shareParts() {
+    return A.ui.shareParts || (A.ui.shareParts = X.defaultParts());
+  }
+  function sheetData(y, m) {
+    const sum = E.monthSummary(A.state, y, m);
+    return X.timesheet(A.state, y, m, { payslipDiffs: compare(sum.totals, (A.state.payslips || {})[monthKey(y, m)]) });
+  }
+
+  /* The month as short text, with the parts chosen. No pay. */
+  A.monthText = function (y, m, parts) { return X.text(sheetData(y, m), parts || shareParts()); };
+
+  A.SHEETS.share = function () {
+    const y = A.ui.y, m = A.ui.m, parts = shareParts(), s = A.state.settings;
+    const boxes = X.PARTS.map(([k, label]) => '<label class="check"><input type="checkbox" data-ch="share-part" data-k="' + k + '"' +
+      (parts[k] ? ' checked' : '') + '><span>' + label + (k === 'notes' ? '<small>Your day notes, which may name colleagues.</small>' : '') + '</span></label>').join('');
+    return A.sheetHead('Share ' + D.monthName(m) + ' ' + y) + '<div class="body">' +
+      '<p class="small muted">Hours only: pay, tax and deductions are never included.</p>' +
+      '<fieldset class="kinds"><legend>Include</legend>' + boxes + '</fieldset>' +
+      '<label class="field"><span>Your name, for the heading (optional)</span><input name="name" data-ch="set" data-k="name" value="' + esc(s.name || '') +
+      '" autocomplete="name" placeholder="For example: A. Smith"><small>Kept on this phone.</small></label>' +
+      '<h3>As a message</h3><pre class="preview">' + esc(A.monthText(y, m)) + '</pre>' +
+      '<div class="actions"><button class="btn primary" data-act="share-text">Share or copy</button></div>' +
+      '<h3>As a timesheet</h3>' +
+      '<div class="actions"><button class="btn" data-act="export" data-f="xlsx">Excel</button>' +
+      '<button class="btn" data-act="export" data-f="docx">Word</button>' +
+      '<button class="btn" data-act="export" data-f="pdf">PDF or print</button></div>' +
+      '<p class="small muted">Excel files open in Google Sheets too: save to Google Drive, or open the file with Sheets. ' +
+      'PDF opens the phone\'s print screen: choose Save as PDF as the printer.</p></div>';
   };
 
   /* ---- Handlers ------------------------------------------------------------ */
@@ -186,12 +180,31 @@
     'payslip-open': () => { setView(true); A.render(); },
     'payslip-close': () => { setView(false); A.render(); }, // figures stay saved
     'payslip-clear': el => A.undoable('Payslip figures cleared', () => { delete A.state.payslips[el.dataset.month]; setView(false); }),
-    'share-month': () => {
-      const title = 'Shift Hours: ' + D.monthName(A.ui.m) + ' ' + A.ui.y;
+    'share-month': () => A.openSheet({ type: 'share' }),
+    'share-text': () => {
+      A.commitTyping();
+      const title = D.monthName(A.ui.m) + ' ' + A.ui.y + ' hours';
       P.shareText(title, A.monthText(A.ui.y, A.ui.m)).then(how => { if (how === 'copied') A.toast('Copied: paste it into a message.'); })
         .catch(() => A.toast('Could not share.'));
     },
+    'export': el => {
+      A.commitTyping();
+      const ts = sheetData(A.ui.y, A.ui.m), parts = shareParts(), f = el.dataset.f;
+      const old = 'This needs the latest app: update from Settings, About.';
+      if (f === 'pdf') {
+        const how = P.printHtml('Timesheet ' + ts.month, X.printPage(ts, parts));
+        if (!how) A.toast(old);
+        else if (how === 'opened') A.toast('Opened in a new tab: print it from there, or save it as a PDF.');
+        return;
+      }
+      const ok = f === 'xlsx'
+        ? P.saveBytes(X.fileName(ts, 'xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', X.xlsx(ts, parts))
+        : P.saveBytes(X.fileName(ts, 'docx'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', X.docx(ts, parts));
+      if (!ok) A.toast(old);
+    },
   });
+
+  A.CHANGE['share-part'] = el => { shareParts()[el.dataset.k] = el.checked; A.renderSheet(); };
 
   A.CHANGE.payslip = el => {
     const key = el.dataset.month, k = el.dataset.k;

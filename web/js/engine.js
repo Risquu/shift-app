@@ -133,6 +133,50 @@
     }
   }
 
+  /* Before a new rota takes effect from a day, drop what older rota changes
+   * froze on and after it, so the new rota applies there (notes stay). */
+  function unfreezeFrom(state, first) {
+    for (const iso of Object.keys(state.days)) {
+      const rec = state.days[iso];
+      if (!(rec.frozen || rec.base) || D.parseDate(iso) < first) continue;
+      const r = Object.assign({}, rec);
+      if (r.frozen) { delete r.shifts; delete r.frozen; }
+      delete r.base; // a changed day is now judged against the new rota
+      if (Object.keys(r).length) state.days[iso] = r; else delete state.days[iso];
+    }
+  }
+
+  /* What the rota planned for a day: the frozen shifts of an older rota, the
+   * planned shifts saved when such a day was later changed, or the rota. */
+  function baseShifts(state, day) {
+    const rec = dayRecord(state, day);
+    if (rec && rec.frozen && rec.shifts) return rec.shifts.map(s => storedToShift(s, day));
+    if (rec && rec.base) return rec.base.map(s => storedToShift(s, day));
+    return rotaShifts(state, day);
+  }
+
+  /* Write a day's shifts. A day frozen from an older rota keeps what that rota
+   * planned (as base), so hours owed are still judged against it. */
+  function setDayShifts(state, day, shifts) {
+    const iso = D.isoDate(day);
+    const rec = Object.assign({}, state.days[iso]);
+    if (rec.frozen && rec.shifts && !rec.base) rec.base = rec.shifts;
+    rec.shifts = shifts.slice().sort((a, b) => a.start - b.start).map(shiftToStored);
+    delete rec.frozen;
+    state.days[iso] = rec;
+    return rec;
+  }
+
+  /* Back to what the rota planned (an older rota's shifts for a frozen day).
+   * Keeps the day's note. */
+  function resetDay(state, day) {
+    const iso = D.isoDate(day);
+    const rec = Object.assign({}, state.days[iso]);
+    if (rec.base) { rec.shifts = rec.base; rec.frozen = true; } else { delete rec.shifts; delete rec.frozen; }
+    delete rec.base; delete rec.importSig;
+    if (Object.keys(rec).length) state.days[iso] = rec; else delete state.days[iso];
+  }
+
   function shiftsForDay(state, day) {
     const rec = dayRecord(state, day);
     if (rec && rec.shifts) return rec.shifts.map(s => storedToShift(s, day)).sort((a, b) => a.start - b.start);
@@ -186,6 +230,15 @@
     return (sh.sleep || []).reduce((s, w) => s + Math.max(0, Math.min(w.end, sh.end) - Math.max(w.start, sh.start)), 0);
   }
   function paidLength(sh) { return (sh.end - sh.start) - sleepMinutes(sh); }
+
+  /* Rostered time on a day (rota, swaps, shifts taken as TOIL) against what
+   * the rota planned. Negative: hours short, which are owed unless a swap or
+   * extra rostered time elsewhere in the rota period makes them up. */
+  function dayBalance(state, day) {
+    const planned = baseShifts(state, day).reduce((a, sh) => a + paidLength(sh), 0);
+    const rostered = shiftsForDay(state, day).filter(sh => kind(sh.kind).rostered).reduce((a, sh) => a + paidLength(sh), 0);
+    return { planned, rostered, diff: rostered - planned };
+  }
 
   /* ---- Extra hours: additional or overtime ------------------------------ */
 
@@ -400,7 +453,12 @@
     add('additional', 'Additional hours', t.additional, r.additional);
     add('overtime', 'Overtime', t.overtime, r.overtime);
     if (t.sleepIns && Number(s.sleepInPay) > 0) {
-      lines.push({ key: 'sleep', label: 'Sleep-ins', count: t.sleepIns, amount: money(t.sleepIns * Number(s.sleepInPay)) });
+      // A flat payment for each sleep-in, or a rate for each hour asleep.
+      if (s.sleepInBasis === 'hour') {
+        lines.push({ key: 'sleep', label: 'Sleep-ins', sleepHours: t.sleep / 60, each: Number(s.sleepInPay), amount: money(t.sleep / 60 * Number(s.sleepInPay)) });
+      } else {
+        lines.push({ key: 'sleep', label: 'Sleep-ins', count: t.sleepIns, each: Number(s.sleepInPay), amount: money(t.sleepIns * Number(s.sleepInPay)) });
+      }
     }
     const total = money(lines.reduce((a, l) => a + l.amount, 0));
     const day = payday(state, next.y, next.m);
@@ -425,7 +483,7 @@
     const { first, last } = periodRange(state, k);
     let planned = 0, rostered = 0, toilEarned = 0, toilTaken = 0;
     for (let d = first; d <= last; d++) {
-      for (const sh of rotaShifts(state, d)) planned += paidLength(sh);
+      for (const sh of baseShifts(state, d)) planned += paidLength(sh);
       for (const sh of shiftsForDay(state, d)) {
         const kk = kind(sh.kind);
         if (kk.rostered) rostered += paidLength(sh);
@@ -439,6 +497,8 @@
       k, first, last, weeks: state.rota.weeks,
       contracted: Math.round(Number(state.settings.contractHours) * state.rota.weeks * 60),
       planned, rostered, toilEarned, toilTaken,
+      // Rostered hours removed or cut short and not made up in the period.
+      owed: Math.max(0, planned - rostered),
       headroom: alloc.headroom, additional: sum('additional'), overtime: sum('overtime'),
     };
   }
@@ -463,6 +523,7 @@
   SA.engine = {
     KINDS, kind, templateById, specToShift, rotaAnchor, periodLength, periodIndex, periodRange,
     rotaCell, cellSpec, rotaShifts, storedToShift, shiftToStored, dayRecord, isChanged, freezeDays,
+    baseShifts, setDayShifts, resetDay, dayBalance, unfreezeFrom,
     shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
     describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
     payFigures, hourlyRate, payday, payForecast, nextPayMonth,

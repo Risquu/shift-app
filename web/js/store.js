@@ -6,7 +6,7 @@
   'use strict';
 
   const KEY = 'shift-hours:state';
-  const SCHEMA = 1;
+  const SCHEMA = 2;
 
   function defaults() {
     return {
@@ -17,7 +17,10 @@
         rates: { night: 0.33, weekend: 0.5, bankHoliday: 1, additional: 1, overtime: 1.5 },
         nightStart: '20:00',
         nightEnd: '06:00',
-        bhActualWeekendDay: true,
+        // Only the substitute weekday pays the bank-holiday rate when Christmas,
+        // Boxing Day or New Year falls at a weekend (Boxing Day 2026, checked on
+        // the rota, 11 Dec 2026); the weekend day itself pays the weekend rate.
+        bhActualWeekendDay: false,
         extraBankHolidays: [],
         removedBankHolidays: [],
         payBasis: 'prorata', // 'hourly', 'prorata' (salary for your hours) or 'fulltime'
@@ -29,6 +32,7 @@
         deductions: [], // { name, amount (£ a month), sacrifice (taken before tax and NI) }
         lastBackup: null,
         sleepInPay: null,
+        sleepInBasis: 'night', // 'night': sleepInPay for each sleep-in; 'hour': sleepInPay for each hour asleep
         payDay: 26,
         showPay: true,
         theme: 'system',
@@ -36,6 +40,8 @@
         feedClasses: {},
         lastSync: null,
         lastUpdateCheck: 0,
+        autoUpdateCheck: true, // ask GitHub once a day whether there is a new version
+        name: '', // shown on timesheets the user exports; stays on the device
       },
       templates: [
         { id: 'night', name: 'Night', code: 'N', start: '21:45', end: '07:45', nextDay: true, colour: 'indigo' },
@@ -76,6 +82,10 @@
     out.days = s.days || {};
     out.toil = s.toil || [];
     out.payslips = s.payslips || {}; // 'YYYY-MM' -> hours (and sleep-in count) as printed on that month's payslip
+    // Schema 1 (up to 0.3.4) defaulted to paying the bank-holiday rate on a
+    // weekend Christmas, Boxing Day or New Year as well as the substitute day.
+    // The rota shows only the substitute, so 0.4.0 moves everyone to that.
+    if (!(s.schema >= 2)) out.settings.bhActualWeekendDay = false;
     out.schema = SCHEMA;
     return out;
   }
@@ -96,15 +106,23 @@
 
   function save(state) { localStorage.setItem(KEY, JSON.stringify(state)); }
 
-  function exportText(state) {
-    return JSON.stringify({ app: 'shift-hours', version: SA.VERSION, exported: new Date().toISOString(), state }, null, 1);
+  /* A backup file. The calendar link is left out unless asked for: it gives
+   * whoever has it a view of the rota, and backups get sent to people. */
+  function exportText(state, opts) {
+    const copy = JSON.parse(JSON.stringify(state));
+    if (!(opts && opts.includeLink)) copy.settings.feedUrl = '';
+    return JSON.stringify({ app: 'shift-hours', version: SA.VERSION, exported: new Date().toISOString(), state: copy }, null, 1);
   }
 
-  function importText(text) {
+  /* Read a backup. A backup without a calendar link keeps the one already on
+   * this device (pass the current state as keep). */
+  function importText(text, keep) {
     const o = JSON.parse(text);
     const st = o && o.state ? o.state : o;
     if (!st || !st.settings || !st.rota) throw new Error('That file is not a backup from this app.');
-    return migrate(st);
+    const out = migrate(st);
+    if (!out.settings.feedUrl && keep && keep.settings && keep.settings.feedUrl) out.settings.feedUrl = keep.settings.feedUrl;
+    return out;
   }
 
   SA.store = { KEY, defaults, migrate, load, save, exportText, importText };

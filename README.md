@@ -2,7 +2,7 @@
 
 Check your payslip. Shift Hours works out each month's night, weekend, bank holiday, additional and overtime hours from your shifts, so you can compare them with the units on your payslip.
 
-Everything stays on your phone. Nothing is sent anywhere, apart from fetching your Quinyx calendar when you ask.
+Everything you enter stays in the app on your phone; none of it is sent to me or anyone else. The app does contact two places: Quinyx, to fetch your calendar when you ask, and GitHub, once a day, to check for a new version (you can switch that off). If your phone backs up apps to your Google account, the app's data is included, so it comes back on a new phone. **Settings → Your data** spells this out.
 
 <img src="docs/images/4-calendar.jpg" width="260" alt="The calendar, with the month's hours underneath">
 
@@ -36,7 +36,7 @@ On the **Rota** screen, set your **contracted hours** (37 unless yours differ). 
 3. Tap **Generate**, then **Copy link**.
 4. In Shift Hours, tap **Import** (top of the calendar), paste the link and tap **Fetch my shifts**.
 
-The app shows any day where Quinyx differs from your calendar and asks what happened.
+The app compares Quinyx with your calendar minute by minute and asks what happened wherever they differ: a shift only in Quinyx, one missing from it, or times that differ (you stayed an hour late, say, or Quinyx has you finishing earlier). You can add a note to any day as you go. Differences you keep (for example, time you worked that Quinyx doesn't show) are listed at the bottom, with a button to share the list, so you can ask for your timesheet to be corrected.
 
 **Keep the link private:** anyone who has it can see your rota.
 
@@ -50,10 +50,12 @@ Tap any day on the calendar to:
 
 - **Add a shift**: a swap, an extra shift, or extra time as TOIL
 - record that you **came in early or stayed late**, paid or as TOIL
+- record that you **left early or started late**: owed (made up later) or taken as TOIL
 - **Take as TOIL**: a rostered shift you took off
 - **Edit** times, or **Remove** a shift you swapped away
+- write **notes** for the day (a small blue dot marks days with a note)
 
-Changed days are underlined in orange. Changed something by mistake? Tap **Undo** in the bar that appears.
+Changed days are underlined in orange. If a change leaves you short of your rota (a shift removed or cut short and not made up with a swap), the day and the Summary show the **hours owed**. Changed something by mistake? Tap **Undo** in the bar that appears.
 
 <br clear="right">
 
@@ -64,7 +66,7 @@ Changed days are underlined in orange. Changed something by mistake? Tap **Undo*
 Open **Summary** for the month. It lists the hours for each enhancement, ready to compare with the units on the payslip that pays for that month (the 26th of the next month).
 
 - **Check against my payslip:** type in the payslip's units. Each line that matches gets a tick; any difference is shown.
-- **Share** (top right): sends the month's hours and shifts, not your pay, for example to raise a query with payroll.
+- **Share** (top right): tick what to include, then send it as a short message, or save a **timesheet** as an Excel file (opens in Google Sheets too), a Word document, or a PDF. Hours only, never pay; notes only if you tick them.
 
 To see your next take-home pay, fill in **Settings**:
 - **Pay:** your hourly rate, the salary for your hours, or the full-time salary.
@@ -76,7 +78,9 @@ It's an estimate, so check it against your payslip.
 
 ## Good to know
 
-- **Back up** in Settings before changing phones: it saves a file you can restore.
+- **Back up** in Settings before changing phones: it saves a file you can restore. The file holds everything you've entered, pay included, so keep it to yourself. Your Quinyx link is left out unless you tick it.
+- **A new rota?** Change it on the Rota screen and choose when it starts: today, a date of your choice (next month, say), or everywhere to fix a mistake.
+- **Christmas, Boxing Day or New Year at a weekend:** the weekend day pays the weekend rate and the weekday after it the bank-holiday rate. If your employer pays both, tick the box in Settings → Bank holidays.
 - **TOIL** keeps your balance: time banked from the calendar plus anything you add on the TOIL screen.
 - Bank holidays are filled in automatically.
 

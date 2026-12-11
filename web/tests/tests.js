@@ -124,8 +124,29 @@
     eq(E.monthSummary(s, 2027, 1).totals.sleepIns, 1, 'one sleep-in in January');
   });
 
-  test('bank holiday on a Saturday: paid on the day and the substitute', () => {
+  test('by default a weekend Boxing Day pays the weekend rate; the substitute Monday pays the bank-holiday rate', () => {
     const s = blank();
+    eq(s.settings.bhActualWeekendDay, false, 'default');
+    // Boxing Day 2026 is a Saturday; Monday 28 December is the substitute.
+    setDay(s, '2026-12-25', [shift('2026-12-25T21:45', '2026-12-26T07:45')]);
+    setDay(s, '2026-12-27', [shift('2026-12-27T21:45', '2026-12-28T07:45')]);
+    const fri = E.describeShift(s, only(s, '2026-12-25')), sun = E.describeShift(s, only(s, '2026-12-27'));
+    eq([fri.bh, fri.weekend], [h(2.25), h(7.75)], 'Christmas night: 2.25 h on Christmas Day, Saturday hours weekend only');
+    eq([sun.bh, sun.weekend], [h(7.75), h(2.25)], 'Sunday night into the substitute Monday');
+  });
+
+  test('older data moves to paying the substitute day only (once)', () => {
+    const old = SA.store.defaults();
+    old.schema = 1; old.settings.bhActualWeekendDay = true;
+    eq(SA.store.migrate(old).settings.bhActualWeekendDay, false, 'schema 1');
+    const now = SA.store.defaults();
+    now.settings.bhActualWeekendDay = true;
+    eq(SA.store.migrate(now).settings.bhActualWeekendDay, true, 'a choice made in 0.4.0 stays');
+  });
+
+  test('bank holiday on a Saturday: paid on the day and the substitute, when set to', () => {
+    const s = blank();
+    s.settings.bhActualWeekendDay = true;
     setDay(s, '2027-12-24', [shift('2027-12-24T21:45', '2027-12-25T07:45')]);
     setDay(s, '2027-12-26', [shift('2027-12-26T21:45', '2027-12-27T07:45')]);
     eq(E.describeShift(s, only(s, '2027-12-24')).bh, h(7.75), 'Christmas Day, Saturday');
@@ -303,7 +324,8 @@
     const s = nights(0);
     const r = I.reconcile(s, I.parse(feed(rotaNights(s, '2027-01-04', '2027-01-30'), { rest: ['2027-01-08', '2027-01-09'] })));
     eq(r.diffs.length, 0);
-    eq([D.isoDate(r.from), D.isoDate(r.to)], ['2027-01-05', '2027-01-30'], 'window without its edge days');
+    eq([D.isoDate(r.from), D.isoDate(r.to)], ['2027-01-04', '2027-01-31'], 'the whole window, edge days included');
+    eq(r.edge, 0, 'whole nights at the edges are compared');
   });
 
   test('feed: a missing night and an added night are found, and resolving them sticks', () => {
@@ -354,15 +376,158 @@
     const s = blank();
     const events = I.parse(feed(['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-10']));
     const r = I.reconcile(s, events);
-    // 4 Jan is the feed's first day, so it is left out; 10 Jan's night ends on 11 Jan, the last day.
-    eq(r.diffs.map(d => [D.isoDate(d.day), d.type]), [['2027-01-05', 'added'], ['2027-01-06', 'added'], ['2027-01-10', 'added']]);
+    // The first and last nights are whole Night shifts, so they count too.
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.type]), [['2027-01-04', 'added'], ['2027-01-05', 'added'], ['2027-01-06', 'added'], ['2027-01-10', 'added']]);
     r.diffs.forEach(d => I.applyDecision(s, d, 'add-rota'));
-    eq(E.monthSummary(s, 2027, 1).totals.rostered, h(30));
+    eq(E.monthSummary(s, 2027, 1).totals.rostered, h(40));
     eq(I.reconcile(s, events).diffs.length, 0);
+  });
+
+  /* Quinyx-style feed text from a list of [start, end, title]. */
+  function rawFeed(list) {
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-TIMEZONE:Europe/London'];
+    const stamp = iso => iso.replace(/[-:]/g, '') + '00';
+    for (const [a, b, s] of list) L.push('BEGIN:VEVENT', 'DTSTART;TZID=Europe/London:' + stamp(a), 'DTEND;TZID=Europe/London:' + stamp(b), 'SUMMARY: q: ' + s, 'END:VEVENT');
+    L.push('END:VCALENDAR');
+    return L.join('\r\n');
+  }
+  /* The rota's nights from..to as Quinyx sends them, with one night's end moved. */
+  function nightFeed(s, from, to, changes) {
+    const list = [];
+    for (const iso of rotaNights(s, from, to)) {
+      const next = D.isoDate(D.parseDate(iso) + 1);
+      const c = (changes || {})[iso] || {};
+      list.push([iso + 'T' + (c.start || '21:45'), next + 'T06:00', 'Night Shift'], [next + 'T06:00', next + 'T' + (c.end || '07:45'), 'WAKING NIGHT']);
+    }
+    return list;
+  }
+
+  test('feed: a night an hour longer in Quinyx is an hour\'s difference; paid extra time settles it', () => {
+    const s = nights(0);
+    const events = I.parse(rawFeed(nightFeed(s, '2027-01-04', '2027-01-30', { '2027-01-11': { end: '08:45' } })));
+    const r = I.reconcile(s, events);
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.type, d.delta.direction, d.delta.moreMin]), [['2027-01-11', 'times', 'longer', 60]]);
+    eq(I.choicesFor(r.diffs[0]).map(c => c[0]), ['extend-extra', 'extend-toil', 'replace', 'keep']);
+    I.applyDecision(s, r.diffs[0], 'extend-extra');
+    eq(E.shiftsForDay(s, D.parseDate('2027-01-11')).map(x => [x.kind, x.label]), [['rota', 'Night'], ['extra', 'Stayed late']]);
+    eq(I.reconcile(s, events).diffs.length, 0, 'settled');
+    eq(E.monthSummary(s, 2027, 1).totals.extra, 60, 'an hour extra');
+  });
+
+  test('feed: a night an hour shorter, using Quinyx\'s times, leaves an hour owed', () => {
+    const s = nights(0);
+    const events = I.parse(rawFeed(nightFeed(s, '2027-01-04', '2027-01-30', { '2027-01-11': { end: '06:45' } })));
+    const r = I.reconcile(s, events);
+    eq(r.diffs.map(d => [d.type, d.delta.direction, d.delta.lessMin]), [['times', 'shorter', 60]]);
+    I.applyDecision(s, r.diffs[0], 'replace');
+    eq(E.shiftsForDay(s, D.parseDate('2027-01-11')).map(x => [x.kind, D.isoDateTime(x.end)]), [['rota', '2027-01-12T06:45']]);
+    eq(E.periodSummary(s, 0).owed, 60, 'owed');
+    eq(I.reconcile(s, events).diffs.length, 0, 'settled');
+  });
+
+  test('feed: staying late that Quinyx doesn\'t show is flagged; keeping it lists it for the manager', () => {
+    const s = nights(0);
+    const sh = E.rotaShifts(s, D.parseDate('2027-01-11'))[0];
+    setDay(s, '2027-01-11', [E.shiftToStored(sh), shift('2027-01-12T07:45', '2027-01-12T08:45', 'extra', { label: 'Stayed late' })]);
+    const events = I.parse(rawFeed(nightFeed(s, '2027-01-04', '2027-01-30')));
+    const r = I.reconcile(s, events);
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.delta.direction, d.delta.lessMin]), [['2027-01-11', 'shorter', 60]]);
+    I.applyDecision(s, r.diffs[0], 'keep');
+    const again = I.reconcile(s, events);
+    eq([again.diffs.length, again.kept.length], [0, 1], 'not asked again, but listed');
+    eq(I.describeDiff(again.kept[0]), 'Mon 11 Jan: I have 21:45–08:45; Quinyx shows 21:45–07:45 (1.00 h more in my calendar).');
+  });
+
+  test('feed: an extra shift on a day off that Quinyx lacks is "not in Quinyx"', () => {
+    const s = nights(0);
+    setDay(s, '2027-01-14', [shift('2027-01-14T09:00', '2027-01-14T15:00', 'extra')]);
+    const r = I.reconcile(s, I.parse(rawFeed(nightFeed(s, '2027-01-04', '2027-01-30'))));
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.type]), [['2027-01-14', 'unrecorded']]);
+  });
+
+  test('feed starting part-way through a night: only the end is compared', () => {
+    const s = nights(3); // nights on 3, 4, 5 Jan... the night of 3 Jan ends on the feed's first morning
+    const list = [['2027-01-04T06:00', '2027-01-04T07:45', 'WAKING NIGHT']].concat(nightFeed(s, '2027-01-04', '2027-01-30'));
+    let r = I.reconcile(s, I.parse(rawFeed(list)));
+    eq([r.diffs.length, r.edge], [0, 0], 'the tail matches');
+    list[0][1] = '2027-01-04T08:45';
+    r = I.reconcile(s, I.parse(rawFeed(list)));
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.delta.moreMin, d.cutL]), [['2027-01-03', 60, true]], 'an hour later at the end is found');
+    I.applyDecision(s, r.diffs[0], 'replace');
+    eq(E.shiftsForDay(s, D.parseDate('2027-01-03')).map(x => [D.isoDateTime(x.start), D.isoDateTime(x.end)]), [['2027-01-03T21:45', '2027-01-04T08:45']], 'start kept');
+  });
+
+  test('feed ending part-way through a night: the half night is not a difference', () => {
+    const s = nights(0);
+    const list = nightFeed(s, '2027-01-04', '2027-01-24');
+    const last = rotaNights(s, '2027-01-25', '2027-01-30')[0];
+    list.push([last + 'T21:45', D.isoDate(D.parseDate(last) + 1) + 'T06:00', 'Night Shift']); // its second half isn't sent
+    eq(I.reconcile(s, I.parse(rawFeed(list))).diffs.length, 0);
+  });
+
+  test('feed: a rostered shift missing at the end of the window, cut off, is left out rather than flagged', () => {
+    const s = nights(0);
+    const list = nightFeed(s, '2027-01-04', '2027-01-20').concat([['2027-01-21T00:00', '2027-01-22T00:00', 'REST DAY']]);
+    const r = I.reconcile(s, I.parse(rawFeed(list)));
+    // The night of 21 Jan starts inside the window and isn't in the feed: a real difference.
+    eq(r.diffs.map(d => [D.isoDate(d.day), d.type]), rotaNights(s, '2027-01-21', '2027-01-21').map(x => [x, 'missing']));
   });
 
   test('feed: webcal links become https', () =>
     eq(I.feedUrl('webcal://app.example.com/webcal/?id=abc'), 'https://app.example.com/webcal/?id=abc'));
+
+  /* ---- Hours owed --------------------------------------------------------- */
+
+  test('removing a rostered night owes 10 h for the period; a swap pays it back', () => {
+    const s = nights(0);
+    eq(E.periodSummary(s, 0).owed, 0, 'as rostered');
+    setDay(s, '2027-01-11', []);
+    eq(E.periodSummary(s, 0).owed, h(10), 'owed');
+    eq(E.dayBalance(s, D.parseDate('2027-01-11')).diff, -h(10), 'the day is 10 h short');
+    setDay(s, '2027-01-14', [shift('2027-01-14T21:45', '2027-01-15T07:45', 'swap')]);
+    eq(E.periodSummary(s, 0).owed, 0, 'made up by the swap');
+  });
+
+  test('time taken as TOIL is not owed', () => {
+    const s = nights(0);
+    setDay(s, '2027-01-11', [shift('2027-01-11T21:45', '2027-01-12T06:45'), shift('2027-01-12T06:45', '2027-01-12T07:45', 'toil-taken')]);
+    eq(E.periodSummary(s, 0).owed, 0);
+  });
+
+  test('a day frozen by a rota change, then changed, is still judged against the old rota', () => {
+    const s = nights(0);
+    E.freezeDays(s, D.parseDate('2027-01-04'), D.parseDate('2027-01-31'));
+    s.rota.cells = s.rota.cells.map(() => null); // the new rota has no shifts at all
+    eq(E.periodSummary(s, 0).owed, 0, 'frozen: nothing owed');
+    E.setDayShifts(s, D.parseDate('2027-01-11'), []);
+    eq(E.periodSummary(s, 0).owed, h(10), 'removing a frozen night owes it');
+    E.resetDay(s, D.parseDate('2027-01-11'));
+    eq([E.shiftsForDay(s, D.parseDate('2027-01-11')).length, E.periodSummary(s, 0).owed], [1, 0], 'back to the old rota, not the new');
+  });
+
+  test('a rota change from a future date: days before it keep the old rota', () => {
+    const s = nights(0);
+    const today = D.parseDate('2027-01-10'), from = D.parseDate('2027-02-01');
+    E.unfreezeFrom(s, from);
+    E.freezeDays(s, Math.min(from, today) - 400, from - 1);
+    const counts = (a, b) => { const o = []; for (let d = D.parseDate(a); d <= D.parseDate(b); d++) o.push(E.shiftsForDay(s, d).length); return o; };
+    const oldJan = counts('2027-01-01', '2027-01-31');
+    const old = s.rota.cells;
+    s.rota.cells = old.map(c => (c ? null : { t: 'night' })); // the opposite pattern
+    const newFeb = [];
+    for (let d = D.parseDate('2027-02-01'); d <= D.parseDate('2027-02-07'); d++) newFeb.push(E.rotaShifts(s, d).length);
+    eq(counts('2027-01-01', '2027-01-31'), oldJan, 'January as before');
+    eq(counts('2027-02-01', '2027-02-07'), newFeb, 'February on the new rota');
+    // A second change, from 20 January back to the first rota, takes over the days the first change froze.
+    E.unfreezeFrom(s, D.parseDate('2027-01-20'));
+    E.freezeDays(s, D.parseDate('2027-01-20') - 400, D.parseDate('2027-01-19'));
+    s.rota.cells = old;
+    eq(counts('2027-01-01', '2027-01-31'), oldJan, 'January still the first rota');
+    const firstFeb = [];
+    for (let d = D.parseDate('2027-02-01'); d <= D.parseDate('2027-02-07'); d++) firstFeb.push(E.rotaShifts(s, d).length);
+    eq(counts('2027-02-01', '2027-02-07'), firstFeb, 'February back on the first rota');
+    if (JSON.stringify(firstFeb) === JSON.stringify(newFeb)) throw new Error('the two rotas should differ in February');
+  });
 
   /* ---- Pay forecast ------------------------------------------------------ */
 
@@ -487,6 +652,55 @@
   });
 
   /* ---- Storage and versions -------------------------------------------- */
+
+  test('sleep-ins paid by the hour asleep', () => {
+    const s = blank();
+    s.rota.start = '2027-01-04';
+    s.rota.cells = new Array(42).fill(null);
+    s.rota.cells[2] = { t: 'sleepin' }; // 8 h asleep each
+    Object.assign(s.settings, { payBasis: 'hourly', payAmount: 13.7, sleepInPay: 5, sleepInBasis: 'hour' });
+    const line = E.payForecast(s, 2027, 1).lines.find(l => l.key === 'sleep');
+    eq([line.sleepHours, line.amount], [8, 40], 'one sleep-in: 8 h x 5.00');
+    s.settings.sleepInBasis = 'night';
+    eq(E.payForecast(s, 2027, 1).lines.find(l => l.key === 'sleep').amount, 5, 'a night: 5.00');
+  });
+
+  test('backups leave the calendar link out unless asked; restoring keeps the phone\'s link', () => {
+    const s = SA.store.defaults();
+    s.settings.feedUrl = 'https://example.invalid/secret';
+    eq(JSON.parse(SA.store.exportText(s)).state.settings.feedUrl, '', 'left out');
+    eq(JSON.parse(SA.store.exportText(s, { includeLink: true })).state.settings.feedUrl, 'https://example.invalid/secret', 'included');
+    eq(s.settings.feedUrl, 'https://example.invalid/secret', 'the app\'s own copy is untouched');
+    const restored = SA.store.importText(SA.store.exportText(s), { settings: { feedUrl: 'https://example.invalid/mine' } });
+    eq(restored.settings.feedUrl, 'https://example.invalid/mine');
+  });
+
+  /* ---- Exports -------------------------------------------------------------- */
+
+  test('zip: what goes in comes out, with good checksums', () => {
+    const files = SA.exporter.unzip(SA.exporter.zip([{ name: 'a.txt', text: 'Hello' }, { name: 'b/c.xml', text: '<x>£ – ✓</x>' }]));
+    eq(files.map(f => [f.name, f.text, f.crcOk]), [['a.txt', 'Hello', true], ['b/c.xml', '<x>£ – ✓</x>', true]]);
+    eq(SA.exporter.crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'standard check value');
+  });
+
+  test('timesheet: Excel and Word files hold the month\'s shifts and totals, and no pay', () => {
+    const s = nights(0);
+    s.settings.name = 'A. Tester';
+    s.settings.payBasis = 'hourly'; s.settings.payAmount = 13.7;
+    s.days['2027-01-11'] = { note: 'Swapped with B & C <test>' };
+    const X = SA.exporter, ts = X.timesheet(s, 2027, 1);
+    const all = Object.assign(X.defaultParts(), { notes: true });
+    const sheet = X.unzip(X.xlsx(ts, all)).find(f => f.name === 'xl/worksheets/sheet1.xml').text;
+    if (!sheet.includes('Timesheet: January 2027, A. Tester')) throw new Error('title');
+    if (!sheet.includes('Swapped with B &amp; C &lt;test&gt;')) throw new Error('note escaped');
+    if (/£/.test(sheet)) throw new Error('pay in the sheet');
+    const doc = X.unzip(X.docx(ts, all)).find(f => f.name === 'word/document.xml').text;
+    if (!doc.includes('Mon 11 Jan')) throw new Error('a shift in the document');
+    const plain = X.text(ts, X.defaultParts());
+    if (plain.includes('Swapped')) throw new Error('notes are off by default');
+    if (/£/.test(plain)) throw new Error('pay in the text');
+    eq(ts.rowTotals.paid, ts.rows.reduce((a, r) => a + r.paid, 0), 'totals add up');
+  });
 
   test('backup round trip', () => {
     const s = nights(0);
