@@ -55,7 +55,7 @@ Tap any day on the calendar to:
 - **Edit** times, or **Remove** a shift you swapped away
 - write **notes** for the day (a small blue dot marks days with a note)
 
-Changed days are underlined in orange. If a change leaves you short of your rota (a shift removed or cut short and not made up with a swap), the day and the Summary show the **hours owed**. Changed something by mistake? Tap **Undo** in the bar that appears.
+Changed days are underlined in orange. If a change leaves you short of your rota (a shift removed or cut short and not made up with a swap), the day and the Summary show the **hours owed**. Your basic pay stays the same; the figure is for you and your manager, who fills owed hours before giving out extra hours. Changed something by mistake? Tap **Undo** in the bar that appears.
 
 <br clear="right">
 
@@ -66,7 +66,7 @@ Changed days are underlined in orange. If a change leaves you short of your rota
 Open **Summary** for the month. It lists the hours for each enhancement, ready to compare with the units on the payslip that pays for that month (the 26th of the next month).
 
 - **Check against my payslip:** type in the payslip's units. Each line that matches gets a tick; any difference is shown.
-- **Share** (top right): tick what to include, then send it by **email** or **WhatsApp**, or to any app:
+- **Share** (top right): tick what to include, then send it with **By app** (Gmail, WhatsApp or any other app on your phone), copy it, or save it:
   - as a **message**, full or short (short: dates like 4/12, rostered shifts unmarked)
   - as a **timesheet**: PDF, Excel (opens in Google Sheets too) or Word, sent, saved or printed
 
@@ -89,6 +89,7 @@ It's an estimate, so check it against your payslip.
 - **A new rota?** Change it on the Rota screen and choose when it starts: today, a date of your choice (next month, say), or everywhere to fix a mistake.
 - **Christmas, Boxing Day or New Year at a weekend:** the weekend day pays the weekend rate and the weekday after it the bank-holiday rate. If your employer pays both, tick the box in Settings → Bank holidays.
 - **TOIL** keeps your balance: time banked from the calendar plus anything you add on the TOIL screen.
+- **Just a rota calendar?** In Settings → Pay and enhancements, choose **Nothing**: shifts and TOIL only, no Summary.
 - Bank holidays are filled in automatically.
 
 Free and open source under the [MIT licence](LICENSE). For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).

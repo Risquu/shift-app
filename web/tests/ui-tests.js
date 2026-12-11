@@ -139,17 +139,17 @@
     change('.sheet input[data-ch="share-style"][value="full"]', true);
   });
 
-  test('Share: a message by email, WhatsApp, or copied', () => {
+  test('Share: a message by app, or copied', () => {
     const P = SA.platform, sent = [];
     const keep = { shareTextTo: P.shareTextTo, copyText: P.copyText };
     P.shareTextTo = (title, text, to) => { sent.push([to, title]); return Promise.resolve('shared'); };
     P.copyText = text => { sent.push(['copy', text.slice(0, 13)]); return Promise.resolve('copied'); };
     try {
-      click('.sheet [data-act="share-text"][data-to="email"]');
-      click('.sheet [data-act="share-text"][data-to="whatsapp"]');
+      eq($$('.sheet [data-act="share-text"]').map(b => b.textContent), ['By app', 'Copy']);
+      click('.sheet [data-act="share-text"][data-to="any"]');
       click('.sheet [data-act="share-text"][data-to="copy"]');
     } finally { Object.assign(P, keep); }
-    eq(sent, [['email', 'December 2026 hours'], ['whatsapp', 'December 2026 hours'], ['copy', 'December 2026']]);
+    eq(sent, [['any', 'December 2026 hours'], ['copy', 'December 2026']]);
   });
 
   test('Share: timesheets as PDF, Excel or Word, saved, emailed or printed', () => {
@@ -159,14 +159,14 @@
     P.shareFile = (name, mime, bytes, to) => { shared.push([name, to, bytes]); return Promise.resolve('shared'); };
     P.printHtml = (title, html) => { printed.push([title, html]); return 'printing'; };
     try {
-      click('.sheet [data-act="export"][data-to="email"]'); // PDF is the default
+      click('.sheet [data-act="export"][data-to="any"]'); // PDF is the default
       change('.sheet input[data-ch="share-format"][value="xlsx"]', true);
       click('.sheet [data-act="export"][data-to="save"]');
       change('.sheet input[data-ch="share-format"][value="docx"]', true);
-      click('.sheet [data-act="export"][data-to="whatsapp"]');
+      click('.sheet [data-act="export"][data-to="any"]');
       click('.sheet [data-act="export"][data-to="print"]');
     } finally { Object.assign(P, keep); }
-    eq(shared.map(x => [x[0], x[1]]), [['timesheet-2026-12-a-tester.pdf', 'email'], ['timesheet-2026-12-a-tester.docx', 'whatsapp']]);
+    eq(shared.map(x => [x[0], x[1]]), [['timesheet-2026-12-a-tester.pdf', 'any'], ['timesheet-2026-12-a-tester.docx', 'any']]);
     eq(new TextDecoder().decode(shared[0][2].subarray(0, 8)), '%PDF-1.4', 'a PDF');
     eq(saved.map(x => x[0]), ['timesheet-2026-12-a-tester.xlsx']);
     const names = SA.exporter.unzip(saved[0][2]).map(f => f.name);

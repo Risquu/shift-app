@@ -162,10 +162,9 @@
 
   const radios = (ch, value, list) => '<div class="seg" role="radiogroup">' + list.map(([v, l]) => '<label><input type="radio" name="' + ch + '" value="' + v +
     '" data-ch="' + ch + '"' + (v === value ? ' checked' : '') + '><span>' + l + '</span></label>').join('') + '</div>';
+  /* "By app" opens Android's share sheet: Gmail, WhatsApp and the rest. */
   const sendButtons = (act, extra) => '<div class="actions">' +
-    '<button class="btn primary" data-act="' + act + '" data-to="email">Email</button>' +
-    '<button class="btn primary" data-act="' + act + '" data-to="whatsapp">WhatsApp</button>' +
-    '<button class="btn" data-act="' + act + '" data-to="any">Other apps</button>' + (extra || '') + '</div>';
+    '<button class="btn primary" data-act="' + act + '" data-to="any">By app</button>' + (extra || '') + '</div>';
 
   A.SHEETS.share = function () {
     const y = A.ui.y, m = A.ui.m, p = prefs(), s = A.state.settings;
@@ -211,8 +210,8 @@
       '<label class="check"><input type="checkbox" data-ch="cal-notes"' + (o.notes ? ' checked' : '') + '><span>Include my notes</span></label>' +
       '<p class="small"><b>' + f.count + (f.count === 1 ? ' shift' : ' shifts') + '</b>. Shifts taken as TOIL are left out.</p>' +
       '<div class="actions"><button class="btn primary" data-act="cal-send" data-to="open">Open in a calendar app</button>' +
+      '<button class="btn" data-act="cal-send" data-to="any">By app</button>' +
       '<button class="btn" data-act="cal-send" data-to="save">Save</button></div>' +
-      sendButtons('cal-send') +
       '<p class="small muted"><b>Google Calendar</b>: its phone app can\'t import files. Save the file (or email it to yourself), then on a computer go to calendar.google.com, Settings, Import and export. ' +
       'Each shift carries an ID, so apps that recognise it update a shift when you import the same dates again; others may add it twice. ' +
       'A calendar file is a copy: it doesn\'t follow later changes, so export again after changing your rota.</p>' +

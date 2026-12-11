@@ -11,7 +11,7 @@ These are the defaults; the rates, night hours, contract and pay day are setting
 - Bank holidays for England and Wales are worked out each year. When Christmas, Boxing Day or New Year's Day falls at a weekend, only the substitute weekday pays the bank-holiday rate; the weekend day pays the weekend rate (the rota showed this for Boxing Day 2026). A setting pays both. Data from before 0.4.0 (schema 1) is moved to the new default once.
 - TOIL: extra time can be banked instead of paid. A rostered shift taken as TOIL is paid as if worked, enhancements included.
 - Sleep-ins are counted separately and are not part of the hourly totals. For the forecast they are paid a set amount a night or a rate an hour asleep (a setting).
-- Hours owed: in each rota period, what the rota planned (an older rota's shifts for days frozen by a rota change) minus the rostered time (rota, swaps, shifts taken as TOIL). Shown, not deducted: extra hours are still paid as additional or overtime.
+- Hours owed: in each rota period, what the rota planned (an older rota's shifts for days frozen by a rota change) minus the rostered time (rota, swaps, shifts taken as TOIL). Shown, not deducted: basic pay is the same every month, and the manager fills owed hours before giving out additional hours or overtime, so extra hours marked as such are paid as such.
 
 ## Deductions
 
@@ -30,7 +30,7 @@ The figures live in a table per tax year, with their sources in the file's heade
   - `js/store.js`: saving, backups and migrating old data. `js/platform.js`: the bridge to the Android app, sharing, and the update check.
   - `js/ui/`: the interface, one file per screen. `core.js` holds the shared parts (state, helpers, sheets, undo, event handling) and the registries each screen adds to: `VIEWS`, `SHEETS`, and the handlers for `data-act` (clicks), `data-ch` (changes) and `data-form` (submits). `main.js` starts the app and is loaded last.
   - `tests/`: `index.html` runs the engine tests, each checked against hours worked out by hand; `ui.html` drives the real interface (taps, typing, forms) through the main journeys.
-- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups and exports, prints, shares text and files (to email, WhatsApp or any app; `SharedFiles` hands the latest shared file over read-only), copies text and opens update downloads.
+- `android/`: a small Java shell that shows the web app in a WebView, fetches the feed, saves backups and exports, prints, shares text and files through Android's share sheet (`SharedFiles` hands the latest shared file over read-only), copies text and opens update downloads.
 - `tools/`: `test.sh` runs both test pages in a headless browser (Edge on Windows, Chrome on Linux) and fails if any test does; `build-apk.sh` builds the APK with the Android SDK's own tools (no Gradle), on Windows or Linux.
 
 ## Privacy

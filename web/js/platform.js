@@ -5,8 +5,8 @@
  *   saveFile(name, mime, text)  open the system "save as" dialogue
  *   saveBytes(name, mime, b64)  the same for a binary file, given as base64 (0.4.0 on)
  *   printHtml(title, html)      open Android's print dialogue, which can save a PDF (0.4.0 on)
- *   shareTextTo(subject, text, target)            text to 'email', 'whatsapp' or 'any' app (0.4.1 on)
- *   shareFile(name, mime, b64, target, subject)   a file to 'email', 'whatsapp', 'any' app, or 'open' in one (0.4.1 on)
+ *   shareTextTo(subject, text, target)            text to any app through the share sheet ('any') (0.4.1 on)
+ *   shareFile(name, mime, b64, target, subject)   a file to any app ('any'), or 'open' in one (0.4.1 on)
  *   copyText(text)              put text on the clipboard (0.4.1 on)
  *   shareText(subject, text)    open the system share sheet
  *   downloadUpdate(url, ver)    download an update's APK and open Android's installer
@@ -17,7 +17,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.4.1';
+  SA.VERSION = '0.4.2';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -93,23 +93,15 @@
     return 'opened';
   }
 
-  /* Text to email, WhatsApp or any app. In a browser, email opens the mail
-   * program and WhatsApp its web link. Resolves to 'shared' or 'copied'. */
+  /* Text to any app through the share sheet ('any'); in a browser, the
+   * browser's own sharing, or the clipboard. Resolves to 'shared' or 'copied'. */
   function shareTextTo(title, text, target) {
     const b = bridge();
-    if (b && b.shareTextTo) { b.shareTextTo(title, text, target); return Promise.resolve('shared'); }
-    if (target === 'email') {
-      window.location.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(text);
-      return Promise.resolve('shared');
-    }
-    if (target === 'whatsapp') {
-      window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-      return Promise.resolve('shared');
-    }
+    if (b && b.shareTextTo) { b.shareTextTo(title, text, target || 'any'); return Promise.resolve('shared'); }
     return shareText(title, text);
   }
 
-  /* A file to email, WhatsApp, any app, or opened in an app that reads it
+  /* A file to any app through the share sheet, or opened in an app that reads it
    * ('open', for calendar files). In a browser, the browser's own sharing
    * where it can share files, otherwise the file is downloaded. Resolves to
    * 'shared' or 'saved'. */
