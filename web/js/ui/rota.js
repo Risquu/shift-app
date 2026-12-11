@@ -52,7 +52,7 @@
       '<div class="two"><label class="field"><span>Week 1 starts on</span><input type="date" data-ch="rota-start" value="' + (r.start || '') + '"></label>' +
       '<label class="field"><span>Weeks in the cycle</span><input type="number" min="1" max="12" data-ch="rota-weeks" value="' + r.weeks + '"></label>' +
       '<label class="field"><span>Contracted hours a week</span><input type="number" min="1" max="60" step="0.5" inputmode="decimal" data-ch="set" data-k="contractHours" value="' + s.contractHours + '"></label></div>' +
-      '<p class="small muted">Use the rota book\'s week 1 if you know it: extra hours are averaged over this cycle.</p>' +
+      '<p class="small muted">Week 1 as in the rota book, if you know it.</p>' +
       '<div class="rota"><div class="rrow head"><span class="rw"></span>' + heads.map(x => '<span>' + x + '</span>').join('') + '<span class="rh">h</span></div>' + rows + '</div>' +
       check + '<div class="actions"><button class="btn" data-act="quick-setup">Fill with 3 on, 3 off</button>' +
       '<button class="btn ghost" data-act="rota-clear">Clear</button></div></section>' +
@@ -71,7 +71,7 @@
         A.chip(E.specToShift(t, 0, 'rota', { templateId: t.id }), st) + ' ' + esc(t.name) + '<span class="muted">' + t.start + '–' + t.end + '</span></button>').join('') +
       '<button class="pickrow" data-act="pick-cell" data-i="' + i + '" data-v=""><span class="chip off">·</span> Off</button></div>' +
       '<h3>Or custom times</h3><form data-form="custom-cell" data-i="' + i + '">' +
-      '<label class="field"><span>Name</span><input name="name" value="' + esc(custom.name || '') + '" placeholder="For example: Admin"></label>' +
+      '<label class="field"><span>Name</span><input name="name" value="' + esc(custom.name || '') + '" placeholder="e.g. Admin"></label>' +
       '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + custom.start + '"></label>' +
       '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + custom.end + '"></label></div>' +
       '<div class="actions"><button class="btn" type="submit">Use these times</button></div></form></div>';
@@ -81,19 +81,19 @@
     const dr = draft();
     const t = s.id ? dr.templates.find(x => x.id === s.id) : { name: '', code: '', start: '09:00', end: '17:00', colour: 'sky' };
     return A.sheetHead(s.id ? 'Edit shift type' : 'New shift type') + '<form class="body" data-form="tpl" data-id="' + esc(s.id || '') + '">' +
-      '<label class="field"><span>Name</span><input name="name" required value="' + esc(t.name) + '" placeholder="For example: Early"></label>' +
-      '<label class="field"><span>Short code for the calendar (up to 3 letters)</span><input name="code" required maxlength="3" value="' + esc(t.code) + '" placeholder="E"></label>' +
+      '<label class="field"><span>Name</span><input name="name" required value="' + esc(t.name) + '" placeholder="e.g. Early"></label>' +
+      '<label class="field"><span>Calendar code (up to 3 letters)</span><input name="code" required maxlength="3" value="' + esc(t.code) + '" placeholder="E"></label>' +
       '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + t.start + '"></label>' +
       '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + t.end + '"></label></div>' +
       '<label class="check"><input type="checkbox" name="nextDay"' + (t.nextDay ? ' checked' : '') + '><span>Ends the next day' +
-      '<small>Automatic when it ends earlier than it starts; tick it for shifts over 24 hours.</small></span></label>' +
+      '<small>Automatic for overnight shifts.</small></span></label>' +
       '<label class="check"><input type="checkbox" name="hasSleep"' + (t.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
       '<div class="two"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (t.sleep ? t.sleep.start : '23:00') + '"></label>' +
       '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (t.sleep ? t.sleep.end : '07:00') + '"></label></div>' +
       '<label class="field"><span>Colour</span><select name="colour">' + COLOURS.map(c => '<option value="' + c + '"' + (c === t.colour ? ' selected' : '') + '>' + A.cap(c) + '</option>').join('') + '</select></label>' +
       '<div class="actions"><button class="btn primary" type="submit">Done</button>' +
       (s.id ? '<button class="btn danger" type="button" data-act="tpl-delete" data-id="' + esc(s.id) + '">Delete</button>' : '') + '</div>' +
-      '<p class="small muted">Changes to shift types are saved with the rota.</p></form>';
+      '<p class="small muted">Saved with the rota.</p></form>';
   };
 
   A.SHEETS.quick = function () {
@@ -101,22 +101,20 @@
     const night = st.templates.find(t => t.id === 'night') || st.templates[0];
     const monday = A.today - D.weekday(A.today);
     return A.sheetHead('3 on, 3 off') + '<form class="body" data-form="quick">' +
-      '<p class="muted">Fills a 6-week rota with blocks of three shifts and three days off.</p>' +
       '<label class="field"><span>Shift</span><select name="tpl">' + st.templates.map(t => '<option value="' + esc(t.id) + '"' +
         (night && t.id === night.id ? ' selected' : '') + '>' + esc(t.name) + ' (' + t.start + '–' + t.end + ')</option>').join('') + '</select></label>' +
       '<label class="field"><span>The first shift of any block of three</span><input type="date" name="first" required value="' + D.isoDate(A.today) + '"></label>' +
       '<label class="field"><span>Week 1 of the rota starts on</span><input type="date" name="week1" required value="' + (st.rota.start || D.isoDate(monday)) + '">' +
-      '<small>The start of the 6-week cycle in the rota book, if you know it.</small></label>' +
+      '<small>From the rota book, if you know it.</small></label>' +
       '<div class="actions"><button class="btn primary" type="submit">Fill the rota</button></div></form>';
   };
 
   A.SHEETS.scope = () => A.sheetHead('Change the rota from when?') + '<div class="body">' +
-    '<p>Your rota is already in use. From when should the new one apply?</p>' +
-    '<button class="btn primary block" data-act="scope" data-v="future">From today on<small>Days before today stay as they were. Use this for a new rota.</small></button>' +
+    '<button class="btn primary block" data-act="scope" data-v="future">From today on<small>Earlier days stay as they were.</small></button>' +
     '<form data-form="scope-date" class="scopedate"><label class="field"><span>From a date of my choice</span>' +
-    '<input type="date" name="from" required value="' + D.isoDate(A.today) + '"><small>Days before it keep the old rota, in the past or the future: for a rota that starts next month, say.</small></label>' +
+    '<input type="date" name="from" required value="' + D.isoDate(A.today) + '"><small>Days before it keep the old rota.</small></label>' +
     '<div class="actions"><button class="btn" type="submit">From this date</button></div></form>' +
-    '<button class="btn block" data-act="scope" data-v="all">Everywhere, past dates too<small>Use this to fix a mistake in the rota.</small></button></div>';
+    '<button class="btn block" data-act="scope" data-v="all">Everywhere, past dates too<small>To fix a mistake.</small></button></div>';
 
   /* Save the rota. With a start day, days before it keep the old rota: the
    * year or so before (the rota also runs backwards from week 1) and any days

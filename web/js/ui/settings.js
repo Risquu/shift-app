@@ -36,30 +36,29 @@
         money(figures.monthly) + '</b> a month.' + (s.payBasis === 'fulltime' ? ' Full time is ' + s.fullTimeHours + ' h (see Contract).' : '') + '</p>' : '') +
       '<div class="two">' + select('sleepInBasis', 'Sleep-ins are paid', [['night', 'A set amount for each night'], ['hour', 'By the hour asleep']]) +
       num('sleepInPay', s.sleepInBasis === 'hour' ? 'Sleep-in rate, an hour (£)' : 'Sleep-in payment, a night (£)', 'min="0" step="0.01" placeholder="Optional"') + '</div>' +
-      '<p class="small muted">Used only for the pay forecast. Stays on this device.</p></section>' +
+      '</section>' +
 
       '<section><h2>Deductions</h2>' +
       '<div class="two"><label class="field"><span>Tax code</span><input type="text" autocapitalize="characters" spellcheck="false" data-ch="set" data-k="taxCode" value="' +
-      esc(s.taxCode || '1257L') + '"><small>From your payslip. 1257L is the usual one.</small></label>' +
+      esc(s.taxCode || '1257L') + '"><small>On your payslip; usually 1257L.</small></label>' +
       select('studentLoan', 'Student loan', [['', 'None'], ['plan1', 'Plan 1'], ['plan2', 'Plan 2'], ['plan4', 'Plan 4 (Scotland)'], ['plan5', 'Plan 5']]) + '</div>' +
       check('postgradLoan', 'Postgraduate loan') +
       '<div class="two">' + select('pension.type', 'Pension', [['none', 'None'], ['lgps', 'LGPS (council pension)'], ['other', 'Other workplace pension']]) +
       (pension.type === 'none' ? '' : num('pension.rate', pension.type === 'lgps' ? 'Your rate (%)' : 'Your contribution (%)',
-        'min="0" max="100" step="0.1" placeholder="' + (pension.type === 'lgps' ? 'Worked out' : 'For example 5') + '"',
-        pension.type === 'lgps' ? 'Leave blank to work out your band from your pay, or enter the rate on your payslip.' : '')) + '</div>' +
-      (pension.type === 'lgps' ? check('pension.fiftyFifty', '50/50 section', 'Half the contribution for half the pension.') : '') +
-      (pension.type === 'other' ? check('pension.qualifying', 'Only on pay above £520 a month', 'Qualifying earnings, as many auto-enrolment pensions use.') +
-        check('pension.reliefAtSource', 'Taken after tax (relief at source)', 'The pension firm adds the tax relief, so 80% of your contribution comes off your pay. Leave unticked if it comes off before tax.') : '') +
+        'min="0" max="100" step="0.1" placeholder="' + (pension.type === 'lgps' ? 'Worked out' : 'e.g. 5') + '"',
+        pension.type === 'lgps' ? 'Blank: worked out from your pay.' : '')) + '</div>' +
+      (pension.type === 'lgps' ? check('pension.fiftyFifty', '50/50 section') : '') +
+      (pension.type === 'other' ? check('pension.qualifying', 'Only on pay above £520 a month') +
+        check('pension.reliefAtSource', 'Taken after tax (relief at source)', '80% comes off your pay; the provider adds the tax relief.') : '') +
       '<h3>Your own deductions</h3>' +
       ((s.deductions || []).map((x, i) => '<div class="tpl"><div class="grow"><b>' + esc(x.name || 'Deduction') + '</b><span class="muted">' + money(x.amount) +
         ' a month' + (x.sacrifice ? ', before tax and NI' : '') + '</span></div><button class="btn small ghost" data-act="ded-del" data-i="' + i + '">Remove</button></div>').join('') ||
-        '<p class="small muted">For example a salary sacrifice scheme, such as cycle to work.</p>') +
-      '<form data-form="ded-add"><div class="two"><label class="field"><span>Name</span><input name="name" required placeholder="For example: cycle to work"></label>' +
+        '<p class="small muted">e.g. cycle to work (salary sacrifice).</p>') +
+      '<form data-form="ded-add"><div class="two"><label class="field"><span>Name</span><input name="name" required placeholder="e.g. cycle to work"></label>' +
       '<label class="field"><span>£ a month</span><input type="number" name="amount" required min="0.01" step="0.01" inputmode="decimal"></label></div>' +
-      '<label class="check"><input type="checkbox" name="sacrifice"><span>Salary sacrifice<small>Comes off before tax and National Insurance.</small></span></label>' +
+      '<label class="check"><input type="checkbox" name="sacrifice"><span>Salary sacrifice<small>Before tax and NI.</small></span></label>' +
       '<div class="actions"><button class="btn" type="submit">Add</button></div></form>' +
-      '<p class="small muted">Tax, National Insurance and student loans use ' + esc(SA.deductions.YEARS[SA.deductions.YEARS.length - 1].name) +
-      ' rates for England, Wales and Northern Ireland (Scottish codes starting S use Scottish rates).</p></section>';
+      '<p class="small muted">' + esc(SA.deductions.YEARS[SA.deductions.YEARS.length - 1].name) + ' rates; Scottish codes (S…) use Scottish rates.</p></section>';
   }
 
   /* Enhancement rates and night hours: whenever enhancements are worked out. */
@@ -71,8 +70,7 @@
       num('rates.bankHoliday', 'Bank holiday (+)', 'min="0" step="0.01"') + extra + '</div>' +
       '<div class="two"><label class="field"><span>Night hours from</span><input type="time" data-ch="set" data-k="nightStart" value="' + s.nightStart + '"></label>' +
       '<label class="field"><span>to</span><input type="time" data-ch="set" data-k="nightEnd" value="' + s.nightEnd + '"></label></div>' +
-      '<p class="small muted">Weekends run from Saturday 00:00 to Monday 00:00. Bonuses add up: a Saturday night hour earns night and weekend. ' +
-      'Each rate is rounded to the penny an hour, as payslips do.</p></section>';
+      '<p class="small muted">Weekends: Saturday 00:00 to Monday 00:00. Rates add up: a Saturday night hour earns both.</p></section>';
   }
 
   A.VIEWS.settings = function () {
@@ -90,56 +88,51 @@
     return A.topbar('Settings') + '<main class="settings">' +
       '<section><h2>Pay and enhancements</h2><label class="field"><span>Work out</span><select data-ch="pay-mode">' +
       MODES.map(([v, l]) => '<option value="' + v + '"' + (v === mode ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-      '<small>' + { full: 'Night, weekend and bank-holiday hours, extra hours, and (once you add your pay) what the pay day should bring. Leave the pay out if you only want the hours.',
-        basic: 'For contracts without night, weekend or bank-holiday rates: extra hours, and (once you add your pay) what the pay day should bring.',
-        off: 'No hours or pay: shifts and TOIL only.' }[mode] + '</small></label></section>' +
+      '<small>' + { full: 'Add your pay below for a forecast, or leave it out for hours only.',
+        basic: 'For contracts without night, weekend or bank-holiday rates.',
+        off: 'Shifts and TOIL only.' }[mode] + '</small></label></section>' +
 
       '<section><h2>Contract</h2><div class="two">' +
       num('contractHours', 'Contracted hours a week', 'min="1" max="60" step="0.5"') +
       (pay ? num('fullTimeHours', 'Overtime starts above (hours a week)', 'min="1" max="60" step="0.5"') : '') + '</div>' +
-      (pay ? '<p class="small muted">Extra hours up to the overtime line count as additional hours; both are averaged over the rota cycle.</p>' +
-        num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1" class="short"', 'Moves back to the working day before when it falls at a weekend or on a bank holiday. Says which payslip a month\'s hours are on.') : '') + '</section>' +
+      (pay ? '<p class="small muted">Extra hours up to the overtime line are additional hours, averaged over the rota cycle.</p>' +
+        num('payDay', 'Pay day (day of the month)', 'min="1" max="31" step="1" class="short"', 'Moved earlier at weekends and bank holidays.') : '') + '</section>' +
 
       (pay ? payAndDeductions(s) + rates(s, enh) : '') +
 
-      '<section><h2>Bank holidays</h2><p class="small muted">England and Wales, worked out by the app. Add one-offs such as a coronation by hand.</p>' +
-      (enh ? check('bhActualWeekendDay', 'When Christmas, Boxing Day or New Year falls at a weekend, pay the rate on that day as well as the substitute weekday',
-        'Off unless your employer pays both. Off, the weekend day pays the weekend rate and the weekday after it the bank-holiday rate.') : '') +
+      '<section><h2>Bank holidays</h2><p class="small muted">England and Wales. Add one-offs by hand.</p>' +
+      (enh ? check('bhActualWeekendDay', 'Pay a weekend Christmas, Boxing Day or New Year as a bank holiday too', 'Off: only the substitute weekday is.') : '') +
       '<h3>The next 12 months</h3>' + (bhList || '<p class="muted">None.</p>') +
       (removed ? '<p class="small">Removed: ' + removed + '</p>' : '') +
       '<form data-form="bh-add" class="two"><label class="field"><span>Add a bank holiday</span><input type="date" name="date" required></label>' +
       '<div class="field"><span>&nbsp;</span><button class="btn" type="submit">Add</button></div></form></section>' +
 
       '<section><h2>Calendar feed</h2>' +
-      '<label class="field"><span>Web calendar link (Quinyx, or any iCal link)</span><input type="text" inputmode="url" autocomplete="off" spellcheck="false" ' +
+      '<label class="field"><span>Quinyx calendar link</span><input type="text" inputmode="url" autocomplete="off" spellcheck="false" ' +
       'data-ch="set" data-k="feedUrl" value="' + esc(s.feedUrl || '') + '" placeholder="webcal://…"></label>' +
-      '<p class="small muted">' + A.QUINYX_HELP + ' Kept only on this device. Anyone with the link can see your rota, so treat it like a password.</p>' +
-      '<div class="actions"><button class="btn" data-act="sync">Compare the feed with my calendar</button>' +
+      '<p class="small muted">' + A.QUINYX_HELP + ' Keep it private.</p>' +
+      '<div class="actions"><button class="btn" data-act="sync">Compare with Quinyx</button>' +
       '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div><p class="small muted">' + sync + '</p>' +
       '<div class="actions"><button class="btn" data-act="cal-open">Add my shifts to a calendar app</button></div></section>' +
 
-      '<section><h2>Backup</h2><p class="small muted">Save a backup before changing phones or reinstalling.</p>' +
-      '<p class="small"><b>A backup holds everything you have entered</b>' + (pay || s.payAmount != null ? ', including your pay, tax code and deductions' : '') +
-      '. Keep it to yourself: save it somewhere only you can open, and don\'t send it to anyone.</p>' +
-      '<label class="check"><input type="checkbox" data-ch="backup-link"' + (A.ui.backupLink ? ' checked' : '') + '><span>Include my calendar link' +
-      '<small>Left out unless you tick this. Restoring a backup without it keeps the link already on the phone.</small></span></label>' +
+      '<section><h2>Backup</h2><p class="small">For a new phone. It holds everything you\'ve entered' + (pay || s.payAmount != null ? ', pay included' : '') +
+      ', so keep it to yourself.</p>' +
+      '<label class="check"><input type="checkbox" data-ch="backup-link"' + (A.ui.backupLink ? ' checked' : '') + '><span>Include my calendar link</span></label>' +
       '<p class="small">' + (s.lastBackup ? 'Last backup saved ' + new Date(s.lastBackup).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.'
         : '<span class="warn">No backup saved yet.</span>') + '</p>' +
       '<div class="actions"><button class="btn" data-act="backup-save">Save a backup file</button>' +
       '<button class="btn ghost" data-act="backup-open">Restore from a backup</button></div></section>' +
 
-      '<section><h2>Your data</h2><p class="small">Everything you enter is stored in the app on this phone. None of it is sent to the app\'s maker. ' +
-      'Only these reach anyone else:</p><ul class="small plain dots">' +
-      '<li><b>Your Quinyx calendar</b> is fetched from Quinyx when you ask, as the Quinyx app would.</li>' +
-      '<li><b>The update check</b> asks GitHub, where the app is published, for the latest version' + (s.autoUpdateCheck !== false ? ', once a day' : ', only when you tap Check for updates') +
-      '. GitHub sees your phone\'s internet address, as any website does.</li>' +
-      '<li><b>Android\'s own backup</b>, if it is on for your phone, copies the app\'s data to your Google account, so it comes back on a new phone.</li>' +
-      '<li><b>What you share or save yourself</b>: summaries, timesheets and backup files go wherever you send them. Summaries and timesheets never include pay.</li></ul></section>' +
+      '<section><h2>Your data</h2><p class="small">Stored on this phone only; none of it goes to the app\'s maker. What leaves the phone:</p><ul class="small plain dots">' +
+      '<li>Quinyx, when you fetch your calendar.</li>' +
+      '<li>GitHub, for the update check' + (s.autoUpdateCheck !== false ? ' (daily)' : '') + ': it sees your internet address.</li>' +
+      '<li>Your Google account, if Android backs up your apps.</li>' +
+      '<li>Whatever you share or save. Shares never include pay.</li></ul></section>' +
 
       '<section><h2>Appearance</h2>' + select('theme', 'Theme', [['system', 'Same as the device'], ['light', 'Light'], ['dark', 'Dark']]) + '</section>' +
 
       '<section><h2>About</h2><p>Shift Hours ' + esc(P.appVersion()) + (P.isApp() ? '' : ' (web)') + '. Free and open source (MIT licence).</p>' +
-      check('autoUpdateCheck', 'Check for updates automatically', 'Once a day, with GitHub. Off, the app checks only when you tap the button.') +
+      check('autoUpdateCheck', 'Check for updates daily') +
       '<div class="actions"><button class="btn" data-act="check-update">Check for updates</button></div>' +
       '<p class="small muted" id="update-status">' + (A.ui.update ? updateText(A.ui.update) : '') + '</p>' +
       (A.ui.update && A.ui.update.newer ? '<div class="actions"><button class="btn primary" data-act="download-update">' +
@@ -177,7 +170,7 @@
     } else v = el.value.trim();
     if (k === 'taxCode') {
       v = v.toUpperCase();
-      if (!SA.deductions.parseCode(v)) { A.toast('Tax code not recognised: check your payslip, for example 1257L.'); A.render(); return; }
+      if (!SA.deductions.parseCode(v)) { A.toast('Tax code not recognised (e.g. 1257L).'); A.render(); return; }
     }
     let o = A.state.settings;
     for (let j = 0; j < path.length - 1; j++) o = o[path[j]] || (o[path[j]] = {});
@@ -209,7 +202,7 @@
     'download-update': () => {
       const u = A.ui.update;
       if (!u || !u.url) return;
-      if (P.downloadUpdate(u.url, u.latest)) A.toast('Downloading ' + u.latest + '… Android will ask to install it. Your data stays.');
+      if (P.downloadUpdate(u.url, u.latest)) A.toast('Downloading ' + u.latest + '… Your data stays.');
     },
   });
 

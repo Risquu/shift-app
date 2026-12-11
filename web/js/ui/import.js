@@ -5,15 +5,15 @@
   const A = SA.app, D = SA.dates, I = SA.ical, P = SA.platform, S = SA.store;
   const esc = A.esc;
 
-  A.QUINYX_HELP = 'In the Quinyx app: menu → MyPage → Web Calendar. Turn on "Enabled" and "Scheduled shifts", tap Generate, then Copy link.';
+  A.QUINYX_HELP = 'In Quinyx: menu → MyPage → Web Calendar. Turn on Enabled and Scheduled shifts, then Generate and Copy link.';
 
   A.SHEETS.importstart = function () {
     const url = A.state.settings.feedUrl || '';
     return A.sheetHead('Import a calendar') + '<div class="body">' +
-      '<p>Bring in your shifts from Quinyx (or any web calendar link) and check them against your calendar.</p>' +
+      '<p>Check your calendar against Quinyx.</p>' +
       '<label class="field"><span>Web calendar link</span><input type="text" inputmode="url" autocomplete="off" spellcheck="false" ' +
       'data-ch="set" data-k="feedUrl" value="' + esc(url) + '" placeholder="webcal://app.quinyx.com/webcal/?id=…"></label>' +
-      '<p class="small muted">' + A.QUINYX_HELP + ' The link stays on this phone. Anyone with it can see your rota, so keep it private.</p>' +
+      '<p class="small muted">' + A.QUINYX_HELP + ' Keep the link private.</p>' +
       '<div class="actions"><button class="btn primary" data-act="sync">Fetch my shifts</button>' +
       '<button class="btn ghost" data-act="open-ics">Open a calendar or backup file</button></div></div>';
   };
@@ -64,23 +64,21 @@
       return '<article class="diff"><h3>' + D.fmtDate(df.day, true) + '<small>' + esc(typeText(df)) + '</small></h3>' +
         '<div class="cmp"><div><small>Your calendar</small><div>' + mine + '</div></div><div><small>Quinyx</small><div>' + feed + '</div></div></div>' +
         '<fieldset class="kinds">' + choices + '</fieldset>' +
-        '<label class="field"><span>Note for this day (optional)</span><textarea rows="1" data-ch="import-note" data-iso="' + iso + '" placeholder="For example: covered for a colleague">' +
+        '<label class="field"><span>Note (optional)</span><textarea rows="1" data-ch="import-note" data-iso="' + iso + '" placeholder="e.g. covered for a colleague">' +
         esc(note) + '</textarea></label></article>';
     }).join('');
     const kept = res.kept.length ? '<details class="kept"><summary>Kept as they are: Quinyx still differs on ' + res.kept.length +
       (res.kept.length > 1 ? ' days' : ' day') + '</summary><ul class="plain">' + res.kept.map(df => '<li>' + esc(I.describeDiff(df)) +
         ' <button class="link" data-act="import-reopen" data-iso="' + D.isoDate(df.day) + '">Decide again</button></li>').join('') + '</ul>' +
-      '<div class="actions"><button class="btn small" data-act="import-share-kept">Share this list</button></div>' +
-      '<p class="small muted">For example, to ask for Quinyx to be corrected so your timesheet is right.</p></details>' : '';
-    const edge = res.edge ? '<p class="small muted">' + res.edge + (res.edge > 1 ? ' shifts' : ' shift') + ' at the very start or end of what Quinyx sent ' +
-      (res.edge > 1 ? 'were' : 'was') + ' not compared, because Quinyx may show only part of ' + (res.edge > 1 ? 'them' : 'it') + '.</p>' : '';
-    return A.sheetHead('Compare with Quinyx') + '<div class="body"><p>Compared ' + range + ', minute by minute. ' +
-      (res.diffs.length ? '<b>' + res.diffs.length + (res.diffs.length > 1 ? ' differences' : ' difference') + '</b> to decide.'
-        : 'Everything matches your calendar' + (res.kept.length ? ', apart from the differences you kept.' : '.')) + '</p>' +
+      '<div class="actions"><button class="btn small" data-act="import-share-kept">Share this list</button></div></details>' : '';
+    const edge = res.edge ? '<p class="small muted">' + res.edge + (res.edge > 1 ? ' shifts' : ' shift') + ' at the edges of Quinyx\'s dates not compared (only partly shown).</p>' : '';
+    return A.sheetHead('Compare with Quinyx') + '<div class="body"><p>' + range + ': ' +
+      (res.diffs.length ? '<b>' + res.diffs.length + (res.diffs.length > 1 ? ' differences' : ' difference') + '</b>.'
+        : 'everything matches' + (res.kept.length ? ', apart from those you kept.' : '.')) + '</p>' +
       (added > 1 ? '<div class="actions"><button class="btn small" data-act="import-all-rota">Mark all ' + added + ' new shifts as rostered</button></div>' : '') + cards +
       kept + edge +
       '<details><summary>What Quinyx\'s entries mean</summary>' + names + '</details>' +
-      '<p class="small muted">Days you skip are asked about again next time.</p>' +
+      '<p class="small muted">Skipped days come up again next time.</p>' +
       '<div class="actions">' + (res.diffs.length ? '<button class="btn primary" data-act="import-apply">Apply my choices</button>' : '') +
       '<button class="btn ghost" data-act="close">Close</button></div></div>';
   };
@@ -102,7 +100,7 @@
       text = await P.fetchText(url);
     } catch (e) {
       if (!P.isApp() && e instanceof TypeError) {
-        A.message('The browser blocked it', 'The calendar server does not let web pages read it. This works in the Android app. Here, save the calendar as a file and use "Open a calendar or backup file".');
+        A.message('The browser blocked it', 'Quinyx doesn\'t allow this in a browser. Use the Android app, or save the calendar as a file and open it here.');
       } else A.message('Could not fetch the calendar', e.message);
       return;
     }

@@ -315,40 +315,40 @@
 
   const CHOICES = {
     added: [
-      ['add-rota', 'Rostered: part of my normal hours'],
-      ['add-swap', 'Swap: worked instead of a rostered shift'],
-      ['add-extra', 'Extra shift, paid'],
-      ['add-toil', 'Extra shift, taken as TOIL'],
-      ['keep', 'Ignore it'],
+      ['add-rota', 'Rostered'],
+      ['add-swap', 'Swap (for a shift I gave away)'],
+      ['add-extra', 'Extra, paid'],
+      ['add-toil', 'Extra, as TOIL'],
+      ['keep', 'Ignore'],
     ],
     missing: [
-      ['remove', 'Not worked: swapped away or cancelled (the hours are owed)'],
+      ['remove', 'Not worked (hours owed)'],
       ['toil-taken', 'Taken as TOIL'],
-      ['keep', 'Keep it (leave, sickness, or Quinyx is wrong)'],
+      ['keep', 'Keep (leave, sickness, or Quinyx is wrong)'],
     ],
     unrecorded: [
-      ['keep', 'Keep it: I worked it, Quinyx doesn\'t show it'],
-      ['remove', 'Remove it: I didn\'t work it'],
+      ['keep', 'Keep: I worked it'],
+      ['remove', 'Remove: I didn\'t'],
     ],
     longer: [
-      ['extend-extra', 'I worked the extra time: paid'],
-      ['extend-toil', 'I worked the extra time: as TOIL'],
-      ['replace', 'The shift\'s times changed: use Quinyx\'s times'],
-      ['keep', 'Keep mine: Quinyx is wrong'],
+      ['extend-extra', 'Extra time, paid'],
+      ['extend-toil', 'Extra time, as TOIL'],
+      ['replace', 'Times changed: use Quinyx\'s'],
+      ['keep', 'Keep mine'],
     ],
     shorter: [
-      ['replace', 'Use Quinyx\'s times: I left early or started late (the hours are owed)'],
-      ['keep', 'Keep mine: Quinyx is missing time I worked'],
+      ['replace', 'Use Quinyx\'s times (hours owed)'],
+      ['keep', 'Keep mine: Quinyx is missing time'],
     ],
     moved: [
       ['replace', 'Use Quinyx\'s times'],
-      ['keep', 'Keep mine: Quinyx is wrong'],
+      ['keep', 'Keep mine'],
     ],
   };
 
   function choicesFor(diff) {
     const list = CHOICES[diff.type === 'times' ? diff.delta.direction : diff.type].slice();
-    if (diff.rotaMatches) list.unshift(['reset', 'Back to the rota: Quinyx shows the rostered shift']);
+    if (diff.rotaMatches) list.unshift(['reset', 'Back to the rota (as Quinyx shows)']);
     return list;
   }
 

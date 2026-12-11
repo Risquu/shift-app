@@ -36,7 +36,6 @@
     // Shown when asked for, or by default once a payslip figure has been typed for the month.
     const view = ui.payslipView || (ui.payslipView = {});
     const checking = key in view ? view[key] : !!(slip && Object.keys(slip).length);
-    const weeks = state.rota.weeks || 6;
 
     let table;
     if (!checking) {
@@ -47,8 +46,8 @@
         (A.enhOn() ? line('Night', t.night, '+' + r.night, s.nightStart + ' to ' + s.nightEnd) +
           line('Weekend', t.weekend, '+' + r.weekend, 'Saturday and Sunday') +
           line('Bank holiday', t.bh, '+' + r.bankHoliday) : '') +
-        line('Additional hours', t.additional, '×' + r.additional, 'extra hours up to ' + s.fullTimeHours + ' a week, averaged over ' + weeks + ' weeks') +
-        line('Overtime', t.overtime, '×' + r.overtime, 'over ' + s.fullTimeHours + ' a week, averaged over ' + weeks + ' weeks') +
+        line('Additional hours', t.additional, '×' + r.additional, 'up to ' + s.fullTimeHours + ' h a week') +
+        line('Overtime', t.overtime, '×' + r.overtime, 'over ' + s.fullTimeHours + ' h a week') +
         (t.sleepIns ? '<tr><th scope="row">Sleep-ins<small>' + hrs(t.sleep) + ' h asleep</small></th><td>' + t.sleepIns + '</td><td class="muted">each</td></tr>' : '') +
         '</tbody></table>' +
         '<div class="actions"><button class="link" data-act="payslip-open">Check against my payslip</button></div>';
@@ -64,8 +63,8 @@
           (slip && slip[k] != null ? slip[k] : '') + '" aria-label="' + label + ' on the payslip"></td><td>' + status + '</td></tr>';
       }).join('');
       const wrong = results.filter(differs);
-      const verdict = !results.length ? 'Type in the units from the payslip that pays for ' + D.monthName(ui.m) + '.'
-        : (wrong.length ? '<span class="warn">' + wrong.length + (wrong.length > 1 ? ' lines differ' : ' line differs') + ' from the payslip.</span> Tap a shift below to check it.'
+      const verdict = !results.length ? 'Type in your payslip\'s units.'
+        : (wrong.length ? '<span class="warn">' + wrong.length + (wrong.length > 1 ? ' lines differ.' : ' line differs.') + '</span>'
           : '<span class="ps-ok">All ' + results.length + (results.length > 1 ? ' lines' : ' line') + ' checked match.</span>');
       table = '<table class="totals slipcheck"><thead><tr><th></th><th>Here</th><th>Payslip</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>' +
         '<p class="small">' + verdict + '</p>' +
@@ -74,7 +73,7 @@
     }
 
     const f = E.payForecast(state, ui.y, ui.m, sum);
-    const pay = f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings to see what the pay day should bring.</p>' +
+    const pay = f ? payCard(f) : '<section class="card"><h2>' + D.monthName(D.ymd(sum.payday).m) + ' pay forecast</h2><p class="muted">Add your pay in Settings for a forecast.</p>' +
       '<button class="btn small" data-act="view" data-v="settings">Settings</button></section>';
 
     const other = row => {
@@ -88,7 +87,7 @@
     const periods = sum.periods.length ? '<section class="card"><h2>Rota periods</h2><ul class="plain">' +
       sum.periods.map(p => '<li><b>' + D.fmtDate(p.first) + ' to ' + D.fmtDate(p.last) + '</b>: contract ' + hrs(p.contracted) +
         ' h; rota ' + hrs(p.planned) + ' h' + (Math.abs(p.planned - p.contracted) > 0 ? ' <span class="warn">(not the same as the contract)</span>' : '') +
-        '; rostered as it stands ' + hrs(p.rostered) + ' h' + (p.owed ? ' (<span class="warn">' + hrs(p.owed) + ' h owed</span>: rostered hours removed or cut short and not made up)' : '') +
+        '; rostered as it stands ' + hrs(p.rostered) + ' h' + (p.owed ? ' (<span class="warn">' + hrs(p.owed) + ' h owed</span>)' : '') +
         '. Extra: additional ' + hrs(p.additional) + ' of ' + hrs(p.headroom) +
         ' h allowed, overtime ' + hrs(p.overtime) + ' h.</li>').join('') + '</ul></section>' : '';
 
@@ -110,14 +109,13 @@
     return A.monthNav('<button class="btn small" data-act="share-month">Share</button>') + '<main>' +
       '<section class="card"><h2>' + D.monthName(ui.m) + '\'s hours</h2>' +
       '<p class="callout">On your <b>' + payMonth + ' payslip</b>, paid ' + D.fmtDate(sum.payday, true) + '.</p>' + table +
-      (f || checking ? '' : '<p class="small muted">Enhancements and extra hours worth ' + sum.value.toFixed(2) + ' hours at base rate.</p>') + '</section>' +
+      '</section>' +
       pay +
       '<section class="card"><h2>TOIL</h2><p>Earned ' + hrs(t.toilEarned) + ' h, taken ' + hrs(t.toilTaken) +
       ' h. Balance at the end of ' + D.monthName(ui.m) + ': <b>' + hrs(sum.toilBalance) + ' h</b>.</p></section>' +
       crossing + periods + shiftTable + '</main>';
   };
 
-  const BASIS_TEXT = { hourly: 'hourly rate', prorata: 'salary for your hours', fulltime: 'full-time salary' };
 
   /* Gross pay, then deductions, then take-home. */
   function payCard(f) {
@@ -132,14 +130,12 @@
     const d = f.deductions;
     const ded = d ? d.lines.map(l => row(l.label, l.note || '', l.amount)).join('') : '';
     const notes = [];
-    if (f.sleepInsMissing) notes.push('<span class="warn">Sleep-ins are not included: add the sleep-in payment in Settings.</span>');
-    if (d && d.stale) notes.push('<span class="warn">Tax and NI use ' + esc(d.year) + ' rates; an app update will bring the new tax year\'s.</span>');
-    notes.push('Hourly rate ' + money(f.rate) + ', from your ' + BASIS_TEXT[s.payBasis || 'prorata'] + '. ' +
-      'Deductions are worked out month by month, so the payslip (which uses the tax year to date) can differ slightly.');
+    if (f.sleepInsMissing) notes.push('<span class="warn">Sleep-ins left out: add their pay in Settings.</span>');
+    if (d && d.stale) notes.push('<span class="warn">Using ' + esc(d.year) + ' tax rates until an update.</span>');
+    notes.push('Hourly rate ' + money(f.rate) + '. An estimate: payroll works tax over the year to date.');
     const payMonth = D.monthName(D.ymd(f.payday).m);
     return '<section class="card"><h2>' + payMonth + ' pay forecast</h2>' +
-      '<p class="callout">Paid ' + D.fmtDate(f.payday, true) + ': ' + payMonth + '\'s salary, plus the ' + D.monthName(f.m) +
-      ' enhancements and extra hours above.</p>' +
+      '<p class="callout">Paid ' + D.fmtDate(f.payday, true) + ': ' + payMonth + '\'s salary plus ' + D.monthName(f.m) + '\'s extras.</p>' +
       '<table class="totals pay"><tbody>' + gross + row('<b>Gross pay</b>', '', f.total, 'sum') + ded +
       (d ? row('<b>Take-home</b>', '', d.net, 'sum') : '') + '</tbody></table>' +
       '<p class="small muted">' + notes.join(' ') + '</p></section>';
@@ -174,16 +170,16 @@
     const boxes = X.PARTS.map(([k, label]) => '<label class="check"><input type="checkbox" data-ch="share-part" data-k="' + k + '"' +
       (p.parts[k] ? ' checked' : '') + '><span>' + label + '</span></label>').join('');
     return A.sheetHead('Share ' + D.monthName(m) + ' ' + y) + '<div class="body">' +
-      '<p class="small muted">Hours only: pay, tax and deductions are never included.</p>' +
+      '<p class="small muted">Hours only, never pay.</p>' +
       '<fieldset class="kinds"><legend>Include</legend>' + boxes + '</fieldset>' +
-      '<label class="field"><span>Your name, for the heading (optional)</span><input name="name" data-ch="set" data-k="name" value="' + esc(s.name || '') +
-      '" autocomplete="name" placeholder="For example: A. Smith"><small>Kept on this phone.</small></label>' +
+      '<label class="field"><span>Name for the heading (optional)</span><input name="name" data-ch="set" data-k="name" value="' + esc(s.name || '') +
+      '" autocomplete="name" placeholder="e.g. A. Smith"></label>' +
       '<h3>As a message</h3>' + radios('share-style', p.style, [['full', 'Full'], ['short', 'Short']]) +
       '<pre class="preview">' + esc(A.monthText(y, m)) + '</pre>' +
       sendButtons('share-text', '<button class="btn" data-act="share-text" data-to="copy">Copy</button>') +
       '<h3>As a timesheet</h3>' + radios('share-format', p.format, [['pdf', 'PDF'], ['xlsx', 'Excel'], ['docx', 'Word']]) +
       sendButtons('export', '<button class="btn" data-act="export" data-to="save">Save</button><button class="btn ghost" data-act="export" data-to="print">Print</button>') +
-      '<p class="small muted">Excel files open in Google Sheets too: save to Google Drive, or open the file with Sheets.</p>' +
+      '<p class="small muted">Excel files open in Google Sheets too.</p>' +
       '<h3>Shifts to another calendar</h3><div class="actions"><button class="btn" data-act="cal-open">Add my shifts to a calendar app</button></div></div>';
   };
 
@@ -207,17 +203,16 @@
   A.SHEETS.calexport = function () {
     const o = calOpts(), f = calFile();
     return A.sheetHead('Shifts to a calendar app') + '<div class="body">' +
-      '<p>Makes a calendar file (.ics) of your shifts, which most calendar apps can import: Samsung Calendar, Outlook, Apple Calendar, and Google Calendar on its website.</p>' +
+      '<p>A calendar file of your shifts, for Samsung Calendar, Outlook and most other calendar apps.</p>' +
       '<div class="two"><label class="field"><span>From</span><input type="date" data-ch="cal-from" value="' + o.from + '"></label>' +
       '<label class="field"><span>To</span><input type="date" data-ch="cal-to" value="' + o.to + '"></label></div>' +
       '<label class="check"><input type="checkbox" data-ch="cal-notes"' + (o.notes ? ' checked' : '') + '><span>Include my notes</span></label>' +
-      '<p class="small"><b>' + f.count + (f.count === 1 ? ' shift' : ' shifts') + '</b>. Shifts taken as TOIL are left out.</p>' +
+      '<p class="small"><b>' + f.count + (f.count === 1 ? ' shift' : ' shifts') + '</b> (TOIL days left out).</p>' +
       '<div class="actions"><button class="btn primary" data-act="cal-send" data-to="open">Open in a calendar app</button>' +
       '<button class="btn" data-act="cal-send" data-to="any">By app</button>' +
       '<button class="btn" data-act="cal-send" data-to="save">Save</button></div>' +
-      '<p class="small muted"><b>Google Calendar</b>: its phone app can\'t import files. Save the file (or email it to yourself), then on a computer go to calendar.google.com, Settings, Import and export. ' +
-      'Each shift carries an ID, so apps that recognise it update a shift when you import the same dates again; others may add it twice. ' +
-      'A calendar file is a copy: it doesn\'t follow later changes, so export again after changing your rota.</p>' +
+      '<p class="small muted">Google Calendar: import the file at calendar.google.com (Settings → Import and export); its phone app can\'t. ' +
+      'The file is a copy, so export again after a rota change.</p>' +
       '<div class="actions"><button class="btn ghost" data-act="share-month">Back</button></div></div>';
   };
 

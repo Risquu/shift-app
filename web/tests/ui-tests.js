@@ -253,7 +253,7 @@
     change('.sheet input[value="add-extra"]', true);
     click('.sheet [data-act="import-apply"]');
     eq(shiftsOn('2026-11-20').map(s => s.kind), ['extra']);
-    ok($('.sheet').textContent.includes('Everything matches'), 'nothing left to decide');
+    ok($('.sheet').textContent.includes('everything matches'), 'nothing left to decide');
     A.closeSheet();
   });
 
@@ -273,7 +273,7 @@
     click('.sheet [data-act="import-apply"]');
     eq(shiftsOn('2026-12-05').map(s => s.kind), ['rota', 'extra']);
     eq(A.state.days['2026-12-05'].note, 'Handover ran over', 'note saved');
-    ok($('.sheet').textContent.includes('Everything matches'), 'settled');
+    ok($('.sheet').textContent.includes('everything matches'), 'settled');
     A.closeSheet();
     view('calendar');
     ok($('[data-act="day"][data-d="' + day('2026-12-05') + '"] .notemark'), 'note shown on the calendar');
@@ -287,8 +287,8 @@
     el('.sheet input[name="as"][value="owed"]').checked = true;
     el('form[data-form="short"]').requestSubmit();
     eq(shiftsOn('2026-12-22').map(s => [s.kind, D.fmtTime(s.end)]), [['rota', '06:45']]);
-    ok($('.sheet .callout').textContent.includes('1.00 h less than your rota on this day'), 'day says so');
-    ok($('.sheet .callout').textContent.includes('you owe 1.00 h'), 'period owed');
+    ok($('.sheet .callout').textContent.includes('1.00 h short of your rota'), 'day says so');
+    ok($('.sheet .callout').textContent.includes('Owed this rota period: 1.00 h'), 'period owed');
     A.closeSheet();
     view('summary');
     ok($('main').textContent.includes('1.00 h owed'), 'summary rota period');
@@ -335,7 +335,7 @@
       click('[data-act="backup-save"]');
     } finally { P.saveFile = keep; A.ui.backupLink = false; }
     eq(files.map(f => f.state.settings.feedUrl), ['', 'https://example.invalid/feed']);
-    ok($('.settings').textContent.includes('None of it is sent to the app\'s maker'), 'Your data section');
+    ok($('.settings').textContent.includes('none of it goes to the app\'s maker'), 'Your data section');
     A.state.settings.feedUrl = '';
   });
 

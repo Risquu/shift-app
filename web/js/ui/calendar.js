@@ -6,11 +6,11 @@
 
   const KIND_ORDER = ['rota', 'swap', 'extra', 'toil-earned', 'toil-taken'];
   const KIND_HELP = {
-    'rota': 'Part of your rota, covered by your salary.',
-    'swap': 'Worked in place of a rostered shift you gave away.',
-    'extra': 'Picked up, or extra time: paid as additional hours or overtime.',
-    'toil-earned': 'Extra time banked as TOIL, not paid now.',
-    'toil-taken': 'A rostered shift you took off with TOIL: paid as if worked.',
+    'rota': 'Part of your rota.',
+    'swap': 'In place of a shift you gave away.',
+    'extra': 'Paid as additional hours or overtime.',
+    'toil-earned': 'Banked, not paid.',
+    'toil-taken': 'Paid as if worked.',
   };
 
   /* ---- The month -------------------------------------------------------- */
@@ -52,8 +52,7 @@
   function setupCard() {
     if (A.state.rota.start) return '';
     return '<section class="card"><h2>Set up your rota</h2>' +
-      '<p>Enter your repeating rota and the calendar fills itself; then change single days as they happen. ' +
-      'No repeating rota? Import your shifts from Quinyx each month instead.</p>' +
+      '<p>Enter your repeating rota and the calendar fills itself. No fixed rota? Import from Quinyx each month.</p>' +
       '<div class="actions"><button class="btn primary" data-act="view" data-v="rota">Build my own rota</button>' +
       '<button class="btn" data-act="quick-setup">3 on, 3 off</button>' +
       '<button class="btn" data-act="import-open">Import a calendar</button></div></section>';
@@ -66,7 +65,7 @@
     return '<section class="card"><h2>' + D.monthName(sum.m) + ' in hours<small>on the ' + D.monthName(D.ymd(sum.payday).m) + ' payslip</small></h2>' +
       '<div class="tiles">' + tiles.map(([l, v]) => '<div class="tile"><span class="v">' + hrs(v) + '</span><span class="l">' + l + '</span></div>').join('') +
       '<div class="tile"><span class="v">' + hrs(sum.toilBalance) + '</span><span class="l">TOIL balance</span></div></div>' +
-      '<button class="link" data-act="view" data-v="summary">Full summary, shift by shift</button></section>';
+      '<button class="link" data-act="view" data-v="summary">Full summary</button></section>';
   }
 
   /* With pay switched off: just hours worked and TOIL. */
@@ -83,8 +82,7 @@
     const net = f.deductions ? f.deductions.net : f.total;
     return '<section class="card"><h2>Next pay<small>' + D.fmtDate(f.payday, true) + '</small></h2>' +
       '<p><span class="big">' + money(net) + '</span> take-home</p>' +
-      '<p class="small muted">' + money(f.total) + ' before deductions: salary for ' + D.monthName(D.addMonths(pm.y, pm.m, 1).m) + ' plus ' +
-      D.monthName(pm.m) + '\'s enhancements and extra hours. An estimate. ' +
+      '<p class="small muted">' + money(f.total) + ' before deductions. An estimate. ' +
       '<button class="link" data-act="pay-detail" data-y="' + pm.y + '" data-m="' + pm.m + '">Details</button></p></section>';
   }
 
@@ -98,7 +96,7 @@
     const rec = E.dayRecord(state, d);
     const changed = E.isChanged(state, d);
     const cards = shifts.map((sh, i) => shiftCard(sh, i, d, isBH)).join('') ||
-      '<p class="muted">No shift' + (E.rotaShifts(state, d).length ? ' (your rota has one here, removed for this day)' : '') + '.</p>';
+      '<p class="muted">No shift' + (E.rotaShifts(state, d).length ? ' (removed from the rota)' : '') + '.</p>';
     const tags = (bh ? '<span class="tag bh">' + esc(bh.name) + '</span>' : '') + (changed ? '<span class="tag">Changed from the rota</span>' : '');
     const canAdjust = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap' || sh.kind === 'extra');
     const canShorten = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap');
@@ -108,8 +106,8 @@
       (canShorten ? '<button class="btn" data-act="short" data-d="' + d + '">Left early or started late</button>' : '') +
       '<button class="btn" data-act="add-shift" data-d="' + d + '">Add a shift</button>' +
       (changed ? '<button class="btn ghost" data-act="reset-day" data-d="' + d + '">Back to the rota</button>' : '') + '</div>' +
-      '<label class="field"><span>Notes</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="For example: swapped with a colleague, or why you stayed late">' +
-      esc(rec && rec.note || '') + '</textarea><small>Kept on this phone. Included when you share or export a month only if you tick Notes.</small></label></div>';
+      '<label class="field"><span>Notes</span><textarea data-ch="day-note" data-d="' + d + '" rows="2" placeholder="e.g. swapped with a colleague">' +
+      esc(rec && rec.note || '') + '</textarea></label></div>';
   };
 
   /* Hours short of the rota on this day, and what's owed over the rota period. */
@@ -120,10 +118,9 @@
     let period = '';
     if (st.rota.start) {
       const p = E.periodSummary(st, E.periodIndex(st, d));
-      period = ' Over the rota period (' + D.fmtDate(p.first) + ' to ' + D.fmtDate(p.last) + ') ' +
-        (p.owed ? 'you owe <b>' + hrs(p.owed) + ' h</b>, unless it is made up with a swap or taken as TOIL.' : 'that is made up elsewhere, for example by a swap.');
+      period = p.owed ? ' Owed this rota period: <b>' + hrs(p.owed) + ' h</b>.' : ' Made up elsewhere this rota period.';
     }
-    return '<p class="callout">' + hrs(-b.diff) + ' h less than your rota on this day.' + period + '</p>';
+    return '<p class="callout">' + hrs(-b.diff) + ' h short of your rota.' + period + '</p>';
   }
 
   function shiftCard(sh, i, d, isBH) {
@@ -190,14 +187,14 @@
       '<div class="two"><label class="field"><span>Starts</span><input type="time" name="start" required value="' + v.start + '"></label>' +
       '<label class="field"><span>Ends</span><input type="time" name="end" required value="' + v.end + '"></label></div>' +
       '<label class="check"><input type="checkbox" name="endNext"' + (v.endNext ? ' checked' : '') + '><span>Ends the next day' +
-      '<small>Set automatically when it ends earlier than it starts; tick it for shifts over 24 hours.</small></span></label>' +
+      '<small>Automatic for overnight shifts.</small></span></label>' +
       '<label class="check"><input type="checkbox" name="startNext"' + (v.startNext ? ' checked' : '') + '><span>Starts the day after ' +
-      D.weekdayName(d) + '<small>For time added after a night shift, for example.</small></span></label>' +
+      D.weekdayName(d) + '</span></label>' +
       '<label class="check"><input type="checkbox" name="hasSleep"' + (v.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
       '<div class="two"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (v.sleep ? v.sleep.start : '23:00') + '"></label>' +
       '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (v.sleep ? v.sleep.end : '07:00') + '"></label></div>' +
       kindRadios(v.kind) +
-      '<label class="field"><span>Label (optional)</span><input name="label" value="' + esc(v.label) + '" placeholder="For example: covering a colleague"></label>' +
+      '<label class="field"><span>Label (optional)</span><input name="label" value="' + esc(v.label) + '" placeholder="e.g. covering a colleague"></label>' +
       '<div class="actions"><button class="btn primary" type="submit">Save</button>' +
       '<button class="btn ghost" type="button" data-act="day" data-d="' + d + '">Back</button></div></form>';
   };
@@ -217,7 +214,7 @@
     '<div class="two"><label class="field"><span>Started late by (minutes)</span><input type="number" name="late" min="0" step="5" value="0" inputmode="numeric"></label>' +
     '<label class="field"><span>Left early by (minutes)</span><input type="number" name="early" min="0" step="5" value="60" inputmode="numeric"></label></div>' +
     '<fieldset class="kinds"><legend>The time off</legend>' +
-    '<label class="radio"><input type="radio" name="as" value="owed" required><span>Owed<small>Not paid as worked: you make the hours up later, for example with a swap. Shown as owed in the summary.</small></span></label>' +
+    '<label class="radio"><input type="radio" name="as" value="owed" required><span>Owed<small>To make up later.</small></span></label>' +
     '<label class="radio"><input type="radio" name="as" value="toil" required><span>Taken as TOIL<small>' + KIND_HELP['toil-taken'] + '</small></span></label></fieldset>' +
     '<div class="actions"><button class="btn primary" type="submit">Save</button>' +
     '<button class="btn ghost" type="button" data-act="day" data-d="' + s.d + '">Back</button></div></form>';
@@ -310,7 +307,7 @@
       const i = list.findIndex(s => s.kind === 'rota' || s.kind === 'swap');
       if (i < 0 || (!late && !early)) { A.toast('Nothing to change.'); return; }
       const main = list[i];
-      if (late + early >= main.end - main.start) { A.toast('That is the whole shift: remove it, or take it as TOIL, instead.'); return; }
+      if (late + early >= main.end - main.start) { A.toast('That\'s the whole shift: remove it or take it as TOIL.'); return; }
       const t = A.tplOf(main);
       const name = main.label || (t && t.name) || 'Shift';
       const start = main.start + late, end = main.end - early;
