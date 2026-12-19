@@ -88,6 +88,8 @@
       '<label class="check"><input type="checkbox" name="nextDay"' + (t.nextDay && D.parseTime(t.end) > D.parseTime(t.start) ? ' checked' : '') + '><span>Over 24 hours' +
       '<small>Overnight shifts need no tick.</small></span></label>' +
       '<label class="check"><input type="checkbox" name="hasSleep"' + (t.sleep ? ' checked' : '') + '><span>Includes a sleep-in</span></label>' +
+      '<label class="check"><input type="checkbox" name="bothDays"' + (t.bothDays ? ' checked' : '') + '><span>Show on both days' +
+      '<small>For shifts past midnight: the calendar shows it on the day it ends too. Best off for nights.</small></span></label>' +
       '<div class="two sleepfields"><label class="field"><span>Sleep-in from</span><input type="time" name="sleepStart" value="' + (t.sleep ? t.sleep.start : '23:00') + '"></label>' +
       '<label class="field"><span>to</span><input type="time" name="sleepEnd" value="' + (t.sleep ? t.sleep.end : '07:00') + '"></label></div>' +
       '<label class="field"><span>Colour</span><select name="colour">' + COLOURS.map(c => '<option value="' + c + '"' + (c === t.colour ? ' selected' : '') + '>' + A.cap(c) + '</option>').join('') + '</select></label>' +
@@ -216,6 +218,7 @@
       };
       if (f.get('nextDay')) t.nextDay = true;
       if (f.get('hasSleep')) t.sleep = { start: f.get('sleepStart'), end: f.get('sleepEnd') };
+      if (f.get('bothDays')) t.bothDays = true;
       const at = dr.templates.findIndex(x => x.id === t.id);
       if (at >= 0) dr.templates[at] = t; else dr.templates.push(t);
       A.closeSheet(); A.render();

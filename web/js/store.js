@@ -6,7 +6,7 @@
   'use strict';
 
   const KEY = 'shift-hours:state';
-  const SCHEMA = 2;
+  const SCHEMA = 3;
 
   function defaults() {
     return {
@@ -51,8 +51,11 @@
         { id: 'early2', name: 'Early (8:00)', code: 'E8', start: '08:00', end: '15:30', colour: 'amber' },
         { id: 'late1', name: 'Late', code: 'L', start: '14:00', end: '21:00', colour: 'teal' },
         { id: 'late2', name: 'Late (to 22:00)', code: 'L10', start: '14:00', end: '22:00', colour: 'teal' },
+        { id: 'day', name: 'Day (10:00)', code: 'D', start: '10:00', end: '18:00', colour: 'sky' },
+        { id: 'admin', name: 'Admin', code: 'A', start: '09:00', end: '16:00', colour: 'slate' },
+        // bothDays: the calendar shows the shift on the day it ends as well.
         { id: 'sleepin', name: 'Late, sleep-in, early', code: 'SI', start: '14:00', end: '14:30', nextDay: true,
-          sleep: { start: '23:00', end: '07:00' }, colour: 'violet' },
+          sleep: { start: '23:00', end: '07:00' }, colour: 'violet', bothDays: true },
       ],
       rota: { start: null, weeks: 6, cells: new Array(42).fill(null) },
       days: {},
@@ -88,6 +91,19 @@
     // weekend Christmas, Boxing Day or New Year as well as the substitute day.
     // The rota shows only the substitute, so 0.4.0 moves everyone to that.
     if (!(s.schema >= 2)) out.settings.bhActualWeekendDay = false;
+    // Schema 3 (0.4.7): shift types over 24 hours show on both days, and the
+    // 10:00-18:00 day and 09:00-16:00 admin shifts join the presets for anyone
+    // who lacks them.
+    if (!(s.schema >= 3) && Array.isArray(s.templates)) {
+      out.templates = out.templates.map(t => (t.bothDays === undefined && t.nextDay && t.end > t.start
+        ? Object.assign({}, t, { bothDays: true }) : t));
+      for (const id of ['day', 'admin']) {
+        const add = d.templates.find(t => t.id === id);
+        if (out.templates.some(t => t.id === id || (t.start === add.start && t.end === add.end && !t.nextDay))) continue;
+        const at = out.templates.findIndex(t => t.id === 'sleepin');
+        if (at >= 0) out.templates.splice(at, 0, add); else out.templates.push(add);
+      }
+    }
     delete out.settings.showForecast; // a 0.4.0-0.4.2 test setting, replaced by enhancements
     out.schema = SCHEMA;
     return out;

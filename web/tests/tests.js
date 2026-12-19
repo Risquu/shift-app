@@ -144,6 +144,23 @@
     eq(SA.store.migrate(now).settings.bhActualWeekendDay, true, 'a choice made in 0.4.0 stays');
   });
 
+  test('older data: shift types over 24 hours show on both days; day and admin presets added (once)', () => {
+    const old = SA.store.defaults();
+    old.schema = 2;
+    old.templates = old.templates.filter(t => t.id !== 'day' && t.id !== 'admin').map(t => { const c = Object.assign({}, t); delete c.bothDays; return c; });
+    old.templates.push({ id: 'mine', name: 'Office', code: 'O', start: '09:00', end: '16:00', colour: 'sky' });
+    const m = SA.store.migrate(old);
+    const by = id => m.templates.find(t => t.id === id);
+    eq([!!by('sleepin').bothDays, !!by('night').bothDays], [true, false], 'sleep-in on both days, night not');
+    eq(by('day') && [by('day').start, by('day').end], ['10:00', '18:00'], '10:00-18:00 added');
+    eq(!!by('admin'), false, 'no admin added beside an existing 09:00-16:00 type');
+    eq(m.templates.indexOf(by('day')) + 1, m.templates.indexOf(by('sleepin')), 'added before the sleep-in');
+    const again = SA.store.migrate(JSON.parse(JSON.stringify(m)));
+    by('sleepin').bothDays = false; // a later choice to turn it off stays
+    eq(SA.store.migrate(JSON.parse(JSON.stringify(m))).templates.find(t => t.id === 'sleepin').bothDays, false, 'choice kept');
+    eq(again.templates.length, m.templates.length, 'nothing added twice');
+  });
+
   test('bank holiday on a Saturday: paid on the day and the substitute, when set to', () => {
     const s = blank();
     s.settings.bhActualWeekendDay = true;

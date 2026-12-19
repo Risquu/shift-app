@@ -105,6 +105,7 @@ button { font: inherit; color: inherit; }
 .chip.k-toil-earned { border-style: dotted; color: var(--violet); border-color: var(--violet); background: color-mix(in srgb, var(--violet) 12%, transparent); }
 .chip.k-toil-taken { text-decoration: line-through; opacity: 0.75; }
 .chip.off { color: var(--muted); background: transparent; border-color: var(--line); }
+.chip.cont { opacity: 0.55; border-style: dashed; } /* a shift from the day before, still running */
 
 /* Tiles */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

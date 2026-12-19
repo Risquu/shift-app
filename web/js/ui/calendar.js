@@ -15,6 +15,17 @@
 
   /* ---- The month -------------------------------------------------------- */
 
+  /* Shifts from the day before that run into this day, of shift types set to
+   * show on both days (sleep-ins). Shown only; the hours stay with the day the
+   * shift starts. */
+  function carriedOver(state, d) {
+    return E.shiftsForDay(state, d - 1).filter(sh => {
+      const t = sh.templateId ? E.templateById(state, sh.templateId) : null;
+      return t && t.bothDays && D.dayOf(sh.end - 1) >= d;
+    });
+  }
+  const carriedText = sh => { const t = A.tplOf(sh); return (sh.label || (t && t.name) || 'shift') + ' continues until ' + D.fmtTime(sh.end); };
+
   A.VIEWS.calendar = function () {
     const ui = A.ui, state = A.state;
     const { first, last } = D.monthRange(ui.y, ui.m);
@@ -23,16 +34,17 @@
     let cells = '';
     for (let d = gridStart; d <= gridEnd; d++) {
       const shifts = E.shiftsForDay(state, d);
+      const carried = carriedOver(state, d);
       const bh = isBH.info(d);
       const changed = E.isChanged(state, d);
       const rec = E.dayRecord(state, d);
       const note = !!(rec && rec.note);
       const cls = ['day', (d < first || d > last) && 'other', D.weekday(d) >= 5 && 'wkend', bh && 'bh',
         d === A.today && 'today', changed && 'changed'].filter(Boolean).join(' ');
-      const label = D.fmtDate(d, true) + (shifts.length ? ', ' + shifts.map(sh => { const t = A.tplOf(sh); return (sh.label || (t && t.name) || 'shift') + ' ' + A.timesText(sh); }).join(', ') : '') +
+      const label = D.fmtDate(d, true) + carried.map(sh => ', ' + carriedText(sh)).join('') + (shifts.length ? ', ' + shifts.map(sh => { const t = A.tplOf(sh); return (sh.label || (t && t.name) || 'shift') + ' ' + A.timesText(sh); }).join(', ') : '') +
         (bh ? ', ' + bh.name : '') + (changed ? ', changed' : '') + (note ? ', has a note' : '');
       cells += '<button class="' + cls + '" data-act="day" data-d="' + d + '" aria-label="' + esc(label) + '">' +
-        '<span class="num">' + D.ymd(d).d + (note ? '<i class="notemark" aria-hidden="true"></i>' : '') + '</span>' + shifts.map(sh => A.chip(sh)).join('') + '</button>';
+        '<span class="num">' + D.ymd(d).d + (note ? '<i class="notemark" aria-hidden="true"></i>' : '') + '</span>' + carried.map(sh => A.chip(sh, null, 'cont')).join('') + shifts.map(sh => A.chip(sh)).join('') + '</button>';
     }
     const sum = E.monthSummary(state, ui.y, ui.m);
     return A.monthNav('<button class="btn small" data-act="import-open">Import</button>') + '<main>' + updateBanner() + setupCard() +
@@ -100,7 +112,8 @@
     const tags = (bh ? '<span class="tag bh">' + esc(bh.name) + '</span>' : '') + (changed ? '<span class="tag">Changed from the rota</span>' : '');
     const canAdjust = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap' || sh.kind === 'extra');
     const canShorten = shifts.some(sh => sh.kind === 'rota' || sh.kind === 'swap');
-    return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + cards + owedNote(d) +
+    const carried = carriedOver(state, d).map(sh => '<p class="small muted">' + esc(carriedText(sh)) + ', from the day before. Its hours count on that day.</p>').join('');
+    return A.sheetHead(D.fmtDate(d, true), tags) + '<div class="body">' + carried + cards + owedNote(d) +
       '<div class="actions grid2">' +
       (canAdjust ? '<button class="btn" data-act="early-late" data-d="' + d + '">Came in early or stayed late</button>' : '') +
       (canShorten ? '<button class="btn" data-act="short" data-d="' + d + '">Left early or started late</button>' : '') +

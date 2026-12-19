@@ -93,7 +93,7 @@
 
   A.tplOf = sh => (sh.templateId ? E.templateById(A.state, sh.templateId) : null);
 
-  A.chip = function (sh, st) {
+  A.chip = function (sh, st, extraClass) {
     const t = sh.templateId ? E.templateById(st || A.state, sh.templateId) : null;
     const len = sh.end - sh.start;
     let text;
@@ -101,7 +101,7 @@
     else if ((sh.kind === 'extra' || sh.kind === 'toil-earned') && len <= 240) text = '+' + A.shortH(len) + 'h';
     else text = D.fmtTime(sh.start);
     const colour = t ? t.colour : (sh.kind === 'extra' ? 'green' : sh.kind === 'toil-earned' ? 'violet' : 'slate');
-    return '<span class="chip k-' + sh.kind + '" style="--c:var(--' + (colour || 'slate') + ')">' + A.esc(text) + '</span>';
+    return '<span class="chip k-' + sh.kind + (extraClass ? ' ' + extraClass : '') + '" style="--c:var(--' + (colour || 'slate') + ')">' + A.esc(text) + '</span>';
   };
 
   /* "21:45–07:45 Fri"; a block starting after its day (time added after a

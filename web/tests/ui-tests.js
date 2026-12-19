@@ -406,6 +406,27 @@
     click('#undo [data-act="undo"]');
   });
 
+  test('a sleep-in shows on the day it ends too, with its hours on the first day', () => {
+    const snap = JSON.stringify(A.state);
+    A.state.days['2026-12-15'] = { shifts: [{ start: '2026-12-15T14:00', end: '2026-12-16T14:30', kind: 'rota', templateId: 'sleepin',
+      sleep: [{ start: '2026-12-15T23:00', end: '2026-12-16T07:00' }] }] };
+    A.state.days['2026-12-16'] = { shifts: [] };
+    A.ui.y = 2026; A.ui.m = 12;
+    view('calendar');
+    const cell = d => el('.grid [data-act="day"][data-d="' + day(d) + '"]');
+    eq(cell('2026-12-16').querySelectorAll('.chip.cont').length, 1, 'carried-over chip on the 16th');
+    ok(/continues until 14:30/.test(cell('2026-12-16').getAttribute('aria-label')), 'read out');
+    eq(cell('2026-12-15').querySelectorAll('.chip.cont').length, 0, 'not on the day it starts');
+    el('.grid [data-act="day"][data-d="' + day('2026-12-16') + '"]').click();
+    ok(/continues until 14:30/.test(el('.sheet').textContent), 'day sheet says so');
+    A.closeSheet();
+    A.state.templates.find(t => t.id === 'sleepin').bothDays = false;
+    A.render();
+    eq(cell('2026-12-16').querySelectorAll('.chip.cont').length, 0, 'off: shown on one day only');
+    A.state = SA.store.migrate(JSON.parse(snap));
+    A.render();
+  });
+
   test('focus stays on the field after a change redraws the page', () => {
     view('summary');
     click('[data-act="share-month"]');
