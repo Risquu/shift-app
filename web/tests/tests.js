@@ -589,6 +589,19 @@
     if (JSON.stringify(firstFeb) === JSON.stringify(newFeb)) throw new Error('the two rotas should differ in February');
   });
 
+  test('the day the current rota took effect, read from the days kept', () => {
+    const s = nights(0), from = D.parseDate('2027-02-01');
+    eq(E.rotaSince(s), null, 'no change yet');
+    setDay(s, '2027-03-01', []);
+    eq(E.rotaSince(s), null, 'a day changed by hand is not a rota change');
+    E.freezeDays(s, from - 400, from - 1);
+    eq(D.isoDate(E.rotaSince(s)), '2027-02-01');
+    E.setDayShifts(s, from - 1, []); // the last kept day, changed by hand
+    eq(D.isoDate(E.rotaSince(s)), '2027-02-01', 'still known');
+    E.unfreezeFrom(s, -Infinity);
+    eq(E.rotaSince(s), null, 'nothing kept');
+  });
+
   /* ---- Pay forecast ------------------------------------------------------ */
 
   test('pay from pro-rata salary: 25,000 / 52.14 weeks / 35 h', () => {

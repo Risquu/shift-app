@@ -150,6 +150,20 @@
     }
   }
 
+  /* The day the current rota took effect: the day after the last one kept from
+   * an older rota (frozen, or changed by hand and judged against it). In the
+   * future while a planned change is waiting. Null if no days are kept. */
+  function rotaSince(state) {
+    let last = null;
+    for (const iso of Object.keys(state.days)) {
+      const rec = state.days[iso];
+      if (!(rec.frozen || rec.base)) continue;
+      const d = D.parseDate(iso);
+      if (last == null || d > last) last = d;
+    }
+    return last == null ? null : last + 1;
+  }
+
   /* What the rota planned for a day: the frozen shifts of an older rota, the
    * planned shifts saved when such a day was later changed, or the rota. */
   function baseShifts(state, day) {
@@ -556,7 +570,7 @@
   SA.engine = {
     KINDS, kind, templateById, specToShift, rotaAnchor, periodLength, periodIndex, periodRange,
     rotaCell, cellSpec, rotaShifts, storedToShift, shiftToStored, dayRecord, isChanged, freezeDays,
-    baseShifts, setDayShifts, resetDay, dayBalance, unfreezeFrom,
+    baseShifts, setDayShifts, resetDay, dayBalance, unfreezeFrom, rotaSince,
     shiftsForDay, shiftsInRange, pieces, sleepMinutes, paidLength, headroom, extraAllocation,
     describeShift, toilEntries, toilBalance, monthSummary, periodSummary, periodsBetween, rotaAverage,
     payFigures, hourlyRate, unitRate, yearlyPay, payday, payForecast, nextPayMonth,

@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingSave;
+    private String pendingSaveId; // the page's id for this save, or null if it wants no answer
     private WebView printView; // kept until Android has the page to print
     private int bottomInsetPx;
 
@@ -251,16 +252,25 @@ public class MainActivity extends Activity {
             if (fileCallback != null) fileCallback.onReceiveValue(picked);
             fileCallback = null;
         } else if (request == SAVE_FILE) {
-            if (result == RESULT_OK && data != null && data.getData() != null && pendingSave != null) {
+            boolean chosen = result == RESULT_OK && data != null && data.getData() != null;
+            if (!chosen) {
+                answer(pendingSaveId, true, "cancelled");
+            } else if (pendingSave == null) {
+                // The app was restarted while the dialogue was open, so what to save is gone.
+                toast("Nothing was saved and the file is empty. Please save it again.");
+            } else {
+                String failed = null;
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
                     if (out == null) throw new IOException("no stream");
                     out.write(pendingSave);
-                    toast("Saved");
                 } catch (Exception e) {
-                    toast("Could not save the file: " + e.getMessage());
+                    failed = String.valueOf(e.getMessage());
                 }
+                toast(failed == null ? "Saved" : "Could not save the file: " + failed);
+                answer(pendingSaveId, failed == null, failed == null ? "saved" : failed);
             }
             pendingSave = null;
+            pendingSaveId = null;
         } else {
             super.onActivityResult(request, result, data);
         }
@@ -335,6 +345,12 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Answer a call the page made with an id, through SA.platform._done. On the UI thread. */
+    private void answer(String id, boolean ok, String text) {
+        if (id == null || web == null) return;
+        web.evaluateJavascript("SA.platform._done(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(text) + ")", null);
+    }
+
     private void toast(String msg) {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
@@ -386,14 +402,15 @@ public class MainActivity extends Activity {
                 } finally {
                     if (c != null) c.disconnect();
                 }
-                final String js = "SA.platform._done(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(text) + ")";
-                runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
+                final boolean fetched = ok;
+                final String reply = text;
+                runOnUiThread(() -> answer(id, fetched, reply));
             }).start();
         }
 
         @JavascriptInterface
-        public void saveFile(final String name, final String mime, final String text) {
-            save(name, mime, text.getBytes(StandardCharsets.UTF_8));
+        public void saveFile(final String name, final String mime, final String text, final String id) {
+            save(name, mime, text.getBytes(StandardCharsets.UTF_8), id);
         }
 
         /** A binary file (an exported .xlsx or .docx), as base64. */
@@ -406,12 +423,13 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> toast("Could not make the file."));
                 return;
             }
-            save(name, mime, bytes);
+            save(name, mime, bytes, null);
         }
 
-        private void save(final String name, final String mime, final byte[] bytes) {
+        private void save(final String name, final String mime, final byte[] bytes, final String id) {
             runOnUiThread(() -> {
                 pendingSave = bytes;
+                pendingSaveId = id;
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType(mime);
@@ -420,7 +438,9 @@ public class MainActivity extends Activity {
                     startActivityForResult(i, SAVE_FILE);
                 } catch (ActivityNotFoundException e) {
                     pendingSave = null;
+                    pendingSaveId = null;
                     toast("No app on this phone can save files.");
+                    answer(id, false, "No app on this phone can save files.");
                 }
             });
         }

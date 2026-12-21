@@ -88,7 +88,7 @@ It's an estimate, so check it against your payslip.
 ## Good to know
 
 - **Back up** in Settings before changing phones: it saves a file you can restore. The file holds everything you've entered, pay included, so keep it to yourself. Your Quinyx link is left out unless you tick it.
-- **A new rota?** Change it on the Rota screen and choose when it starts: today, a date of your choice (next month, say), or everywhere to fix a mistake.
+- **A new rota?** Change it on the Rota screen and choose when it starts: today, a date of your choice (next month, say), or everywhere to fix a mistake. If you change a new rota before it starts, the old one still covers the days until then.
 - **Christmas, Boxing Day or New Year at a weekend:** the weekend day pays the weekend rate and the weekday after it the bank-holiday rate. If your employer pays both, tick the box in Settings → Bank holidays.
 - **TOIL** keeps your balance: time banked from the calendar plus anything you add on the TOIL screen.
 - **Just a rota calendar?** In Settings → Pay and enhancements, choose **Nothing**: shifts and TOIL only, no Summary.

@@ -2,7 +2,8 @@
  *
  * In the Android app the page talks to the app through window.ShiftBridge:
  *   fetchText(url, id)          fetch a URL natively (no CORS), answer via SA.platform._done(id, ok, text)
- *   saveFile(name, mime, text)  open the system "save as" dialogue
+ *   saveFile(name, mime, text, id)  open the system "save as" dialogue, then answer 'saved' or
+ *                               'cancelled' via SA.platform._done(id, ok, text) (0.4.8 on)
  *   saveBytes(name, mime, b64)  the same for a binary file, given as base64 (0.4.0 on)
  *   printHtml(title, html)      open Android's print dialogue, which can save a PDF (0.4.0 on)
  *   shareTextTo(subject, text, target)            text to any app through the share sheet ('any') (0.4.1 on)
@@ -17,7 +18,7 @@
 (function (SA) {
   'use strict';
 
-  SA.VERSION = '0.4.7';
+  SA.VERSION = '0.4.8';
   SA.UPDATE_REPO = 'Risquu/shift-app';
 
   const bridge = () => window.ShiftBridge || null;
@@ -48,14 +49,23 @@
     if (ok) p.resolve(text); else p.reject(new Error(text || 'The download failed.'));
   }
 
+  /* Resolves to 'saved' or 'cancelled'. A browser doesn't say what became of a
+   * download, so there it is always 'saved'. */
   function saveFile(name, mime, text) {
     const b = bridge();
-    if (b && b.saveFile) { b.saveFile(name, mime, text); return; }
+    if (b && b.saveFile) {
+      return new Promise((resolve, reject) => {
+        const id = String(nextId++);
+        pending.set(id, { resolve, reject });
+        b.saveFile(name, mime, text, id);
+      });
+    }
     const url = URL.createObjectURL(new Blob([text], { type: mime }));
     const a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return Promise.resolve('saved');
   }
 
   function base64(bytes) {

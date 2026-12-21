@@ -323,11 +323,43 @@
     eq(shiftsOn('2027-02-01').length, 0, 'undone');
   });
 
+  // A promise that answers at once, since these tests don't wait.
+  const now = value => ({ then: f => { f(value); return { catch: () => {} }; } });
+
+  test('backup: "Last backup saved" only once the file is saved', () => {
+    const P = SA.platform, keep = P.saveFile, was = A.state.settings.lastBackup;
+    A.state.settings.lastBackup = null;
+    try {
+      view('settings');
+      P.saveFile = () => now('cancelled');
+      click('[data-act="backup-save"]');
+      eq(A.state.settings.lastBackup, null, 'backed out');
+      ok($('.settings').textContent.includes('No backup saved yet'), 'and says so');
+      let file;
+      P.saveFile = (name, mime, text) => { file = JSON.parse(text); return now('saved'); };
+      click('[data-act="backup-save"]');
+      ok(A.state.settings.lastBackup, 'saved');
+      eq(file.state.settings.lastBackup, A.state.settings.lastBackup, 'the file holds its own date');
+      ok($('.settings').textContent.includes('Last backup saved'), 'and says so');
+    } finally { P.saveFile = keep; A.state.settings.lastBackup = was; }
+  });
+
+  test('backup: in the Android app, the save dialogue\'s answer comes back by id', () => {
+    const calls = [];
+    window.ShiftBridge = { saveFile: (name, mime, text, id) => calls.push([name, id]) };
+    try {
+      const p = SA.platform.saveFile('a.json', 'application/json', '{}');
+      ok(p && typeof p.then === 'function', 'a promise');
+      ok(calls.length === 1 && calls[0][0] === 'a.json' && calls[0][1], 'asked with an id');
+      SA.platform._done(calls[0][1], true, 'cancelled');
+    } finally { delete window.ShiftBridge; }
+  });
+
   test('backup: the calendar link is left out unless ticked', () => {
     const P = SA.platform, files = [];
     const keep = P.saveFile;
     A.state.settings.feedUrl = 'https://example.invalid/feed';
-    P.saveFile = (name, mime, text) => files.push(JSON.parse(text));
+    P.saveFile = (name, mime, text) => { files.push(JSON.parse(text)); return now('cancelled'); };
     try {
       view('settings');
       click('[data-act="backup-save"]');
@@ -391,6 +423,126 @@
     click('.sheet [data-act="scope"][data-v="all"]');
     eq(shiftsOn(pastNight).length, 0, 'now gone in the past too');
     A.state = SA.store.migrate(JSON.parse(snap)); // undo only goes back one step
+    A.dropUndo();
+    A.commit();
+  });
+
+  /* A second save after a dated change (review finding A1, 21 Dec 2026): the days
+   * kept from the old rota must survive it. Each starts from a rota that has run
+   * since November, saves a new one (every day a night), then saves again. */
+  const NEW_CELLS = () => new Array(42).fill(null).map(() => ({ t: 'night' }));
+  const counts = (a, b) => { const o = []; for (let d = day(a); d <= day(b); d++) o.push(E.shiftsForDay(A.state, d).length); return o; };
+  const kept = () => Object.values(A.state.days).filter(r => r.frozen || r.base).length;
+  function withNewRota(today, week1, from, fn) {
+    const snap = JSON.stringify(A.state), wasToday = A.today;
+    try {
+      A.today = day(today);
+      const before = { past: counts('2026-11-09', D.isoDate(A.today - 1)), until: from > today ? counts(today, D.isoDate(day(from) - 1)) : [] };
+      view('rota');
+      change('input[data-ch="rota-start"]', week1);
+      A.ui.draft.rota.cells = NEW_CELLS();
+      A.render();
+      click('[data-act="draft-save"]');
+      change('.sheet form[data-form="scope-date"] input[name="from"]', from);
+      el('.sheet form[data-form="scope-date"]').requestSubmit();
+      eq(A.state.rota.start, week1, 'the new rota saved');
+      ok(kept() >= 400, 'days kept from the old rota: ' + kept());
+      ok(before.past.includes(0), 'the two rotas differ');
+      const check = what => {
+        eq(counts('2026-11-09', D.isoDate(A.today - 1)), before.past, what + ': past days');
+        if (from > today) eq(counts(today, D.isoDate(day(from) - 1)), before.until, what + ': days until the new rota');
+      };
+      check('after the first save');
+      fn(check, kept());
+    } finally {
+      A.today = wasToday;
+      A.ui.draft = null; A.ui.sheet = null;
+      A.state = SA.store.migrate(JSON.parse(snap));
+      A.dropUndo();
+      A.commit();
+    }
+  }
+  const dropCell = i => { click('.rcell[data-i="' + i + '"]'); click('.sheet [data-act="pick-cell"][data-v=""]'); click('[data-act="draft-save"]'); };
+  const mainButton = () => el('.sheet [data-act="scope"][data-v="future"]');
+
+  test('a new rota saved again before it starts still asks, and keeps the old rota until then', () => {
+    withNewRota('2027-01-20', '2027-02-01', '2027-02-01', (check, n) => {
+      dropCell(0);
+      ok($('.sheet [data-act="scope"]'), 'asks from when');
+      ok(mainButton().textContent.startsWith('From Monday 1 February 2027'), 'the main button names the start: ' + mainButton().textContent);
+      eq(el('.sheet input[name="from"]').value, '2027-02-01', 'and it is the date offered');
+      mainButton().click();
+      check('main button');
+      eq(kept(), n, 'every kept day still there');
+      eq(counts('2027-02-01', '2027-02-02'), [0, 1], 'the second change applies from the new start');
+      dropCell(1);
+      el('.sheet form[data-form="scope-date"]').requestSubmit(); // the date offered, untouched
+      check('third save, by date');
+      eq(counts('2027-02-01', '2027-02-03'), [0, 0, 1]);
+    });
+  });
+
+  test('a new rota with week 1 today, saved again the same day, keeps the past', () => {
+    withNewRota('2027-01-18', '2027-01-18', '2027-01-18', (check, n) => {
+      dropCell(0);
+      ok(mainButton().textContent.startsWith('From today on'), 'from today');
+      mainButton().click();
+      check('second save');
+      eq(kept(), n);
+      eq(counts('2027-01-18', '2027-01-19'), [0, 1], 'changed from today');
+    });
+  });
+
+  test('changing a shift type\'s times before a new rota starts keeps the old times until then', () => {
+    withNewRota('2027-01-20', '2027-02-01', '2027-02-01', (check, n) => {
+      const ends = iso => shiftsOn(iso).map(s => D.fmtTime(s.end));
+      const firstNight = D.isoDate(day('2027-01-20') + counts('2027-01-20', '2027-01-31').indexOf(1));
+      click('[data-act="tpl-edit"][data-id="night"]');
+      change('form[data-form="tpl"] input[name="end"]', '08:00');
+      el('form[data-form="tpl"]').requestSubmit();
+      click('[data-act="draft-save"]');
+      mainButton().click();
+      check('new times');
+      eq(kept(), n);
+      eq([ends(firstNight), ends('2027-02-01')], [['07:45'], ['08:00']]);
+    });
+  });
+
+  test('a rota that starts later than the new one was going to: each rota covers its own days', () => {
+    withNewRota('2027-01-20', '2027-02-01', '2027-02-01', check => {
+      dropCell(0);
+      change('.sheet form[data-form="scope-date"] input[name="from"]', '2027-03-15'); // week 1 comes round again
+      el('.sheet form[data-form="scope-date"]').requestSubmit();
+      check('later date');
+      eq([shiftsOn('2027-02-01').length, shiftsOn('2027-03-15').length], [1, 0]);
+      dropCell(1);
+      ok(mainButton().textContent.startsWith('From Monday 15 March 2027'), 'now waiting for the latest one');
+    });
+  });
+
+  test('once the new rota has begun, a change starts today and says when that rota began', () => {
+    withNewRota('2027-01-20', '2027-02-01', '2027-02-01', check => {
+      A.today = day('2027-02-10');
+      A.render();
+      dropCell(9); // Wednesday of week 2: 10 February
+      ok(mainButton().textContent.startsWith('From today on'));
+      eq(el('.sheet input[name="from"]').value, '2027-02-10');
+      ok($('.sheet').textContent.includes('began on Monday 1 February 2027'), 'says when');
+      mainButton().click();
+      A.today = day('2027-01-20');
+      check('after a change in February');
+      eq(counts('2027-02-01', '2027-02-10'), [1, 1, 1, 1, 1, 1, 1, 1, 1, 0], 'February up to the change stays');
+    });
+  });
+
+  test('a first rota that hasn\'t started is saved again without asking', () => {
+    const snap = JSON.stringify(A.state);
+    A.state.days = {};
+    A.state.rota.start = '2026-12-14';
+    view('rota');
+    dropCell(1);
+    ok(!$('.sheet'), 'nothing to lose, so no question');
+    A.state = SA.store.migrate(JSON.parse(snap));
     A.dropUndo();
     A.commit();
   });

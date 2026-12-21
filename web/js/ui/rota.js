@@ -111,12 +111,25 @@
       '<div class="actions"><button class="btn primary" type="submit">Fill the rota</button></div></form>';
   };
 
-  A.SHEETS.scope = () => A.sheetHead('Change the rota from when?') + '<div class="body">' +
-    '<button class="btn primary block" data-act="scope" data-v="future">From today on<small>Earlier days stay as they were.</small></button>' +
-    '<form data-form="scope-date" class="scopedate"><label class="field"><span>From a date of my choice</span>' +
-    '<input type="date" name="from" required value="' + D.isoDate(A.today) + '"><small>Days before it keep the old rota.</small></label>' +
-    '<div class="actions"><button class="btn" type="submit">From this date</button></div></form>' +
-    '<button class="btn block" data-act="scope" data-v="all">Everywhere, past dates too<small>To fix a mistake.</small></button></div>';
+  /* The day "from now on" means: today or, while a new rota is waiting to
+   * start, the day it starts, so the old rota still covers the days until then. */
+  function fromNowOn() {
+    const since = E.rotaSince(A.state);
+    return since != null && since > A.today ? since : A.today;
+  }
+
+  A.SHEETS.scope = () => {
+    const since = E.rotaSince(A.state), from = fromNowOn(), waiting = from > A.today;
+    return A.sheetHead('Change the rota from when?') + '<div class="body">' +
+      '<button class="btn primary block" data-act="scope" data-v="future">' + (waiting ? 'From ' + D.fmtDate(from, true) : 'From today on') +
+      '<small>' + (waiting ? 'When your new rota starts. ' : '') + 'Earlier days stay as they were.</small></button>' +
+      '<form data-form="scope-date" class="scopedate"><label class="field"><span>From a date of my choice</span>' +
+      '<input type="date" name="from" required value="' + D.isoDate(from) + '"><small>Days before it stay as they were.' +
+      (since != null && !waiting ? ' The rota you have now began on ' + D.fmtDate(since, true) + '.' : '') + '</small></label>' +
+      '<div class="actions"><button class="btn" type="submit">From this date</button></div></form>' +
+      '<button class="btn block" data-act="scope" data-v="all">Everywhere, past dates too<small>To fix a mistake.' +
+      (since != null ? ' Replaces the days kept from your old rota.' : '') + '</small></button></div>';
+  };
 
   /* Save the rota. With a start day, days before it keep the old rota: the
    * year or so before (the rota also runs backwards from week 1) and any days
@@ -136,13 +149,13 @@
 
   function saveDraft(scope, fromDay) {
     const dr = A.ui.draft;
+    if (scope === 'future' && fromDay == null) fromDay = fromNowOn();
     A.ui.draft = null;
     A.ui.sheet = null;
     A.undoable(fromDay != null && fromDay !== A.today ? 'Rota saved, from ' + D.fmtDate(fromDay) : 'Rota saved', () => {
       if (scope === 'future' && A.state.rota.start) {
-        const from = fromDay == null ? A.today : fromDay;
-        E.unfreezeFrom(A.state, from);
-        E.freezeDays(A.state, Math.min(from, A.today) - 400, from - 1);
+        E.unfreezeFrom(A.state, fromDay);
+        E.freezeDays(A.state, Math.min(fromDay, A.today) - 400, fromDay - 1);
       }
       // Everywhere: earlier rota changes stop holding past days to the old rota.
       if (scope === 'all') E.unfreezeFrom(A.state, -Infinity);
@@ -171,8 +184,11 @@
       if (!dr) return;
       if (!dr.rota.start) { A.toast('Set the date week 1 starts first.'); return; }
       // Only a change to when shifts fall needs "from when?"; a new name or colour doesn't.
+      // Nor does it when nothing can be lost: the saved rota starts today or later and no
+      // days are kept from an older one.
       const planChanged = plan(dr.rota, dr.templates) !== plan(A.state.rota, A.state.templates);
-      if (planChanged && A.state.rota.start && D.parseDate(A.state.rota.start) < A.today) A.openSheet({ type: 'scope' });
+      const started = A.state.rota.start && D.parseDate(A.state.rota.start) < A.today;
+      if (planChanged && (started || E.rotaSince(A.state) != null)) A.openSheet({ type: 'scope' });
       else saveDraft(planChanged ? 'all' : 'same');
     },
     'scope': el => saveDraft(el.dataset.v),

@@ -189,10 +189,15 @@
     'bh-restore': el => { const s = A.state.settings; s.removedBankHolidays = (s.removedBankHolidays || []).filter(x => x !== el.dataset.iso); A.commit(); },
     'ded-del': el => A.undoable('Deduction removed', () => { A.state.settings.deductions.splice(A.idx(el), 1); }),
     'backup-save': () => {
-      A.state.settings.lastBackup = new Date().toISOString();
-      A.save();
-      P.saveFile('shift-hours-backup-' + D.isoDate(A.today) + '.json', 'application/json', S.exportText(A.state, { includeLink: !!A.ui.backupLink }));
-      A.render();
+      // The file holds its own date (once restored, it is the last backup), but the app
+      // notes it only once the file is written: the user can back out of the save dialogue.
+      const lastBackup = new Date().toISOString();
+      const copy = Object.assign({}, A.state, { settings: Object.assign({}, A.state.settings, { lastBackup }) });
+      P.saveFile('shift-hours-backup-' + D.isoDate(A.today) + '.json', 'application/json', S.exportText(copy, { includeLink: !!A.ui.backupLink })).then(r => {
+        if (r !== 'saved') return;
+        A.state.settings.lastBackup = lastBackup;
+        A.commit();
+      }).catch(() => { /* the app has said why */ });
     },
     'backup-open': () => document.getElementById('backup-file').click(),
     'check-update': () => {
